@@ -14,6 +14,8 @@ This app intercepts BLE (Bluetooth Low Energy) signals from HeartMath HRV sensor
 - **Session management** - rename, delete, view history with data replay
 - **Device exploration** - inspect GATT services and characteristics
 
+![HRV Monitor Screenshot](docs/screenshot.png)
+
 ## Architecture
 
 ```
