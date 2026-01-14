@@ -290,6 +290,37 @@ async def get_session(session_id: str):
     return session
 
 
+class SessionUpdateRequest(BaseModel):
+    name: str | None = None
+
+
+@app.patch("/api/sessions/{session_id}", response_model=Session)
+async def update_session(session_id: str, request: SessionUpdateRequest):
+    """Update a session's name."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    session = state.session_manager.update_session(session_id, request.name)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return session
+
+
+@app.delete("/api/sessions/{session_id}", response_model=MessageResponse)
+async def delete_session(session_id: str):
+    """Delete a session and its data."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    try:
+        deleted = state.session_manager.delete_session(session_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Session not found")
+        return MessageResponse(message="Session deleted", success=True)
+    except RuntimeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.get("/api/sessions/{session_id}/data")
 async def get_session_data(session_id: str):
     """Get data points for a session."""

@@ -210,6 +210,36 @@ body::before {
     margin-bottom: var(--space-md);
 }
 
+.panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--space-md);
+}
+
+.panel-header h2 {
+    margin-bottom: 0;
+}
+
+.btn-edit {
+    padding: var(--space-xs) var(--space-sm);
+    font-size: 11px;
+    background: transparent;
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+}
+
+.btn-edit:hover {
+    color: var(--text-primary);
+    border-color: var(--border-focus);
+}
+
+.btn-edit.active {
+    background: var(--accent);
+    color: white;
+    border-color: var(--accent);
+}
+
 /* ============================================================================
    Buttons
    ============================================================================ */
@@ -409,10 +439,51 @@ body::before {
     background: rgba(78, 205, 196, 0.1);
 }
 
+.session-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2px;
+}
+
 .session-date {
     font-size: 12px;
     color: var(--text-secondary);
-    margin-bottom: 2px;
+}
+
+.session-actions {
+    display: flex;
+    gap: var(--space-xs);
+}
+
+.btn-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: var(--transition-fast);
+}
+
+.btn-icon:hover {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+}
+
+.btn-icon.btn-delete:hover {
+    color: var(--danger);
+    background: rgba(255, 107, 107, 0.15);
+}
+
+.btn-icon.btn-rename:hover {
+    color: var(--success);
+    background: rgba(78, 205, 196, 0.15);
 }
 
 .session-stats {

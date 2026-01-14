@@ -40,6 +40,22 @@ class SessionManager:
         Base.metadata.create_all(self.engine)
         self.SessionLocal = sessionmaker(bind=self.engine)
 
+        # Run migrations for existing databases
+        self._run_migrations()
+
+    def _run_migrations(self):
+        """Run any necessary database migrations."""
+        from sqlalchemy import text, inspect
+
+        inspector = inspect(self.engine)
+        columns = [col["name"] for col in inspector.get_columns("sessions")]
+
+        with self.engine.connect() as conn:
+            # Add 'name' column if it doesn't exist (added in edit/delete feature)
+            if "name" not in columns:
+                conn.execute(text("ALTER TABLE sessions ADD COLUMN name VARCHAR(200)"))
+                conn.commit()
+
         # Current active session state
         self._active_session: SessionTable | None = None
         self._log_file: Path | None = None
@@ -282,3 +298,58 @@ class SessionManager:
                 if line:
                     data.append(json.loads(line))
         return data
+
+    def delete_session(self, session_id: str) -> bool:
+        """
+        Delete a session and its associated log file.
+
+        Args:
+            session_id: UUID of the session to delete
+
+        Returns:
+            True if deleted, False if not found
+        """
+        # Don't allow deleting the active session
+        if self._active_session and self._active_session.id == session_id:
+            raise RuntimeError("Cannot delete the active session")
+
+        with self.SessionLocal() as db:
+            db_session = db.get(SessionTable, session_id)
+            if not db_session:
+                return False
+
+            # Get log file path before deleting
+            log_path = Path(db_session.log_file)
+
+            # Delete from database
+            db.delete(db_session)
+            db.commit()
+
+        # Delete log file if it exists
+        if log_path.exists():
+            log_path.unlink()
+
+        return True
+
+    def update_session(self, session_id: str, name: str | None) -> Session | None:
+        """
+        Update a session's name.
+
+        Args:
+            session_id: UUID of the session
+            name: New name for the session (None to clear)
+
+        Returns:
+            Updated session if found, None otherwise
+        """
+        with self.SessionLocal() as db:
+            db_session = db.get(SessionTable, session_id)
+            if not db_session:
+                return None
+
+            db_session.name = name
+            db.commit()
+            db.refresh(db_session)
+
+            active_id = self._active_session.id if self._active_session else None
+            return Session.from_db(db_session, is_active=(db_session.id == active_id))

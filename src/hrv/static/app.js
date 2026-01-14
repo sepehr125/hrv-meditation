@@ -18,6 +18,7 @@ const state = {
     maxDataPoints: 60, // 1 minute of data at ~1Hz
     viewMode: 'live',        // 'live' | 'history'
     viewingSessionId: null,  // session ID when viewing history
+    editMode: false,         // edit mode for session list
 };
 
 // ============================================================================
@@ -41,6 +42,7 @@ const elements = {
     sdnnValue: document.getElementById('sdnnValue'),
     avgHRValue: document.getElementById('avgHRValue'),
     liveBtn: document.getElementById('liveBtn'),
+    editBtn: document.getElementById('editBtn'),
 };
 
 // ============================================================================
@@ -446,6 +448,62 @@ async function loadSessions() {
     }
 }
 
+function toggleEditMode() {
+    state.editMode = !state.editMode;
+    elements.editBtn.textContent = state.editMode ? 'Done' : 'Edit';
+    elements.editBtn.classList.toggle('active', state.editMode);
+    loadSessions(); // Re-render with edit controls
+}
+
+async function deleteSession(sessionId) {
+    if (!confirm('Delete this session? This cannot be undone.')) {
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/api/sessions/${sessionId}`, {
+            method: 'DELETE',
+        });
+        
+        if (response.ok) {
+            // If we're viewing this session, return to live
+            if (state.viewingSessionId === sessionId) {
+                returnToLive();
+            }
+            loadSessions();
+        } else {
+            const error = await response.json();
+            alert('Failed to delete: ' + error.detail);
+        }
+    } catch (error) {
+        console.error('Failed to delete session:', error);
+        alert('Failed to delete session');
+    }
+}
+
+async function renameSession(sessionId, currentName) {
+    const newName = prompt('Enter a name for this session:', currentName || '');
+    if (newName === null) return; // Cancelled
+    
+    try {
+        const response = await fetch(`/api/sessions/${sessionId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: newName || null }),
+        });
+        
+        if (response.ok) {
+            loadSessions();
+        } else {
+            const error = await response.json();
+            alert('Failed to rename: ' + error.detail);
+        }
+    } catch (error) {
+        console.error('Failed to rename session:', error);
+        alert('Failed to rename session');
+    }
+}
+
 // ============================================================================
 // UI Updates
 // ============================================================================
@@ -548,12 +606,36 @@ function displaySessions(sessions) {
         const stats = s.stats || {};
         const duration = stats.duration_seconds ? Math.round(stats.duration_seconds / 60) : 0;
         const isActive = state.viewingSessionId === s.id;
-        const disabledClass = isRecording ? 'disabled' : '';
+        const disabledClass = isRecording && !state.editMode ? 'disabled' : '';
         const activeClass = isActive ? 'active' : '';
+        const displayName = s.name || dateStr;
+        
+        // Edit mode actions
+        const actionsHtml = state.editMode ? `
+            <div class="session-actions">
+                <button class="btn-icon btn-rename" data-id="${s.id}" data-name="${s.name || ''}" title="Rename">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                    </svg>
+                </button>
+                <button class="btn-icon btn-delete" data-id="${s.id}" title="Delete">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="3 6 5 6 21 6"/>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                        <line x1="10" y1="11" x2="10" y2="17"/>
+                        <line x1="14" y1="11" x2="14" y2="17"/>
+                    </svg>
+                </button>
+            </div>
+        ` : '';
         
         return `
             <div class="session-item ${disabledClass} ${activeClass}" data-id="${s.id}">
-                <div class="session-date">${dateStr}</div>
+                <div class="session-header">
+                    <div class="session-date">${displayName}</div>
+                    ${actionsHtml}
+                </div>
                 <div class="session-stats">
                     <span>HR: <strong>${stats.avg_heart_rate || '--'}</strong></span>
                     <span>RMSSD: <strong>${stats.rmssd || '--'}</strong></span>
@@ -563,16 +645,35 @@ function displaySessions(sessions) {
         `;
     }).join('');
     
-    // Add click handlers for session items
+    // Add click handlers for session items (view history)
     elements.sessionList.querySelectorAll('.session-item').forEach(item => {
-        item.addEventListener('click', () => {
-            // Block if recording
-            if (state.activeSession) return;
+        item.addEventListener('click', (e) => {
+            // Don't trigger if clicking on action buttons
+            if (e.target.closest('.session-actions')) return;
+            // Block if recording or in edit mode
+            if (state.activeSession || state.editMode) return;
             
             const sessionId = item.dataset.id;
             viewSessionHistory(sessionId);
         });
     });
+    
+    // Add click handlers for edit mode buttons
+    if (state.editMode) {
+        elements.sessionList.querySelectorAll('.btn-delete').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                deleteSession(btn.dataset.id);
+            });
+        });
+        
+        elements.sessionList.querySelectorAll('.btn-rename').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                renameSession(btn.dataset.id, btn.dataset.name);
+            });
+        });
+    }
 }
 
 async function viewSessionHistory(sessionId) {
@@ -691,6 +792,7 @@ function init() {
     elements.startBtn.addEventListener('click', startSession);
     elements.stopBtn.addEventListener('click', stopSession);
     elements.liveBtn.addEventListener('click', returnToLive);
+    elements.editBtn.addEventListener('click', toggleEditMode);
     
     // Initialize chart
     initChart();

@@ -19,6 +19,7 @@ class SessionTable(Base):
     id = Column(String(36), primary_key=True)
     started_at = Column(DateTime, nullable=False)
     ended_at = Column(DateTime, nullable=True)
+    name = Column(String(200), nullable=True)
     device_name = Column(String(100), nullable=True)
     device_address = Column(String(100), nullable=True)
     log_file = Column(String(500), nullable=False)
@@ -50,6 +51,7 @@ class Session(BaseModel):
     id: UUID
     started_at: datetime
     ended_at: datetime | None = None
+    name: str | None = None
     device_name: str | None = None
     device_address: str | None = None
     log_file: str
@@ -69,6 +71,7 @@ class Session(BaseModel):
             id=UUID(row.id),
             started_at=row.started_at,
             ended_at=row.ended_at,
+            name=row.name,
             device_name=row.device_name,
             device_address=row.device_address,
             log_file=row.log_file,
