@@ -616,6 +616,30 @@ async function viewSessionHistory(sessionId) {
         const lastHR = dataPoints[dataPoints.length - 1]?.hr;
         hrValue.textContent = lastHR || '--';
         
+        // Populate RR stream with historical data (most recent first)
+        elements.rrStream.innerHTML = '';
+        const rrDataPoints = dataPoints.filter(d => d.rr && d.rr.length > 0);
+        rrDataPoints.slice().reverse().slice(0, 50).forEach(d => {
+            const timestamp = new Date(d.ts);
+            const timeLabel = timestamp.toLocaleTimeString('en-US', { 
+                hour12: false, 
+                hour: '2-digit', 
+                minute: '2-digit', 
+                second: '2-digit' 
+            });
+            const item = document.createElement('div');
+            item.className = 'rr-item';
+            item.innerHTML = `
+                <span class="rr-time">${timeLabel}</span>
+                <span class="rr-values">${d.rr.map(r => Math.round(r)).join(' ')}</span>
+            `;
+            elements.rrStream.appendChild(item);
+        });
+        
+        if (rrDataPoints.length === 0) {
+            elements.rrStream.innerHTML = '<p class="empty-state">No RR data</p>';
+        }
+        
         // Show Live button
         elements.liveBtn.style.display = 'flex';
         
