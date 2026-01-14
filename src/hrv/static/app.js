@@ -19,6 +19,8 @@ const state = {
     viewMode: 'live',        // 'live' | 'history'
     viewingSessionId: null,  // session ID when viewing history
     editMode: false,         // edit mode for session list
+    sessionStartTime: null,  // timestamp when session started
+    timerInterval: null,     // interval ID for timer updates
 };
 
 // ============================================================================
@@ -44,6 +46,8 @@ const elements = {
     avgHRValue: document.getElementById('avgHRValue'),
     liveBtn: document.getElementById('liveBtn'),
     editBtn: document.getElementById('editBtn'),
+    sessionTimer: document.getElementById('sessionTimer'),
+    timerValue: document.getElementById('timerValue'),
 };
 
 // ============================================================================
@@ -322,6 +326,49 @@ function updateHRVStats() {
 }
 
 // ============================================================================
+// Session Timer
+// ============================================================================
+
+function formatDuration(seconds) {
+    const hrs = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+    const secs = Math.floor(seconds % 60);
+    
+    if (hrs > 0) {
+        return `${hrs}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function startTimer() {
+    state.sessionStartTime = Date.now();
+    elements.sessionTimer.style.display = 'flex';
+    elements.sessionTimer.classList.add('recording');
+    elements.timerValue.textContent = '0:00';
+    
+    state.timerInterval = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - state.sessionStartTime) / 1000);
+        elements.timerValue.textContent = formatDuration(elapsed);
+    }, 1000);
+}
+
+function stopTimer() {
+    if (state.timerInterval) {
+        clearInterval(state.timerInterval);
+        state.timerInterval = null;
+    }
+    elements.sessionTimer.classList.remove('recording');
+    elements.sessionTimer.style.display = 'none';
+    state.sessionStartTime = null;
+}
+
+function showHistoricalDuration(durationSeconds) {
+    elements.sessionTimer.style.display = 'flex';
+    elements.sessionTimer.classList.remove('recording');
+    elements.timerValue.textContent = formatDuration(durationSeconds);
+}
+
+// ============================================================================
 // RR Stream
 // ============================================================================
 
@@ -437,6 +484,9 @@ async function startSession() {
         updateChart();
         elements.rrStream.innerHTML = '<p class="empty-state">Waiting for data...</p>';
         
+        // Start session timer
+        startTimer();
+        
     } catch (error) {
         console.error('Failed to start session:', error);
         alert('Failed to start session');
@@ -452,6 +502,9 @@ async function stopSession() {
         elements.startBtn.style.display = 'flex';
         elements.stopBtn.style.display = 'none';
         elements.sessionInfo.textContent = '';
+        
+        // Stop session timer
+        stopTimer();
         
         loadSessions();
         
@@ -657,7 +710,7 @@ function displaySessions(sessions) {
         });
         
         const stats = s.stats || {};
-        const duration = stats.duration_seconds ? Math.round(stats.duration_seconds / 60) : 0;
+        const duration = stats.duration_seconds ? formatDuration(stats.duration_seconds) : '0:00';
         const isActive = state.viewingSessionId === s.id;
         const disabledClass = isRecording && !state.editMode ? 'disabled' : '';
         const activeClass = isActive ? 'active' : '';
@@ -692,7 +745,7 @@ function displaySessions(sessions) {
                 <div class="session-stats">
                     <span>HR: <strong>${stats.avg_heart_rate || '--'}</strong></span>
                     <span>RMSSD: <strong>${stats.rmssd || '--'}</strong></span>
-                    <span>${duration}m</span>
+                    <span><strong>${duration}</strong></span>
                 </div>
             </div>
         `;
@@ -829,6 +882,16 @@ async function viewSessionHistory(sessionId) {
             elements.rrStream.innerHTML = '<p class="empty-state">No RR data</p>';
         }
         
+        // Calculate and show session duration
+        if (hrDataPoints.length >= 2) {
+            const firstTs = new Date(hrDataPoints[0].ts);
+            const lastTs = new Date(hrDataPoints[hrDataPoints.length - 1].ts);
+            const durationSeconds = (lastTs - firstTs) / 1000;
+            showHistoricalDuration(durationSeconds);
+        } else if (hrDataPoints.length === 1) {
+            showHistoricalDuration(0);
+        }
+        
         // Show Live button
         elements.liveBtn.style.display = 'flex';
         
@@ -869,6 +932,9 @@ function returnToLive() {
     
     // Hide Live button
     elements.liveBtn.style.display = 'none';
+    
+    // Hide session timer (for historical view)
+    elements.sessionTimer.style.display = 'none';
     
     // Refresh session list to remove active highlight
     loadSessions();

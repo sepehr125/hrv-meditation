@@ -672,6 +672,58 @@ body::before {
 }
 
 /* ============================================================================
+   Session Timer
+   ============================================================================ */
+
+.session-timer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
+    margin-top: var(--space-md);
+    padding: var(--space-sm) var(--space-lg);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    flex-shrink: 0;
+}
+
+.session-timer.recording {
+    border-color: var(--accent);
+    background: rgba(255, 107, 107, 0.1);
+}
+
+.session-timer.recording .timer-icon {
+    animation: pulse-timer 1s ease-in-out infinite;
+}
+
+@keyframes pulse-timer {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+
+.timer-icon {
+    font-size: 16px;
+    color: var(--text-muted);
+}
+
+.session-timer.recording .timer-icon {
+    color: var(--accent);
+}
+
+.timer-value {
+    font-family: var(--font-mono);
+    font-size: 24px;
+    font-weight: 500;
+    color: var(--text-primary);
+    letter-spacing: 1px;
+}
+
+.session-timer.recording .timer-value {
+    color: var(--accent);
+}
+
+/* ============================================================================
    RR Stream
    ============================================================================ */
 
