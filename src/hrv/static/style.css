@@ -748,3 +748,443 @@ body::before {
         display: none;
     }
 }
+
+/* ============================================================================
+   Device List - Info Button
+   ============================================================================ */
+
+.device-item {
+    gap: var(--space-sm);
+}
+
+.device-item-content {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: 1;
+    min-width: 0;
+}
+
+.device-info-btn {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    color: var(--text-muted);
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+}
+
+.device-info-btn:hover {
+    color: var(--success);
+    border-color: var(--success);
+    background: rgba(78, 205, 196, 0.1);
+}
+
+/* ============================================================================
+   Modal
+   ============================================================================ */
+
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.7);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 200ms ease, visibility 200ms ease;
+}
+
+.modal-overlay.active {
+    opacity: 1;
+    visibility: visible;
+}
+
+.modal {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    width: 90%;
+    max-width: 480px;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    transform: scale(0.95) translateY(10px);
+    transition: transform 200ms ease;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.modal-overlay.active .modal {
+    transform: scale(1) translateY(0);
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--space-lg);
+    border-bottom: 1px solid var(--border);
+}
+
+.modal-header h3 {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.modal-close {
+    color: var(--text-muted);
+}
+
+.modal-close:hover {
+    color: var(--text-primary);
+}
+
+.modal-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--space-lg);
+}
+
+.modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-sm);
+    padding: var(--space-lg);
+    border-top: 1px solid var(--border);
+}
+
+/* ============================================================================
+   Modal Content Sections
+   ============================================================================ */
+
+.modal-section {
+    margin-bottom: var(--space-lg);
+}
+
+.modal-section:last-child {
+    margin-bottom: 0;
+}
+
+.device-basic-info {
+    display: flex;
+    gap: var(--space-lg);
+    align-items: flex-start;
+}
+
+/* Signal Strength Meter */
+.signal-meter {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 40px;
+    padding: var(--space-sm);
+    background: var(--bg-elevated);
+    border-radius: 8px;
+}
+
+.signal-bar {
+    width: 6px;
+    background: var(--border);
+    border-radius: 2px;
+    transition: all 300ms ease;
+}
+
+.signal-bar[data-level="1"] { height: 20%; }
+.signal-bar[data-level="2"] { height: 40%; }
+.signal-bar[data-level="3"] { height: 60%; }
+.signal-bar[data-level="4"] { height: 80%; }
+.signal-bar[data-level="5"] { height: 100%; }
+
+.signal-meter.strength-1 .signal-bar[data-level="1"] { background: var(--danger); }
+
+.signal-meter.strength-2 .signal-bar[data-level="1"],
+.signal-meter.strength-2 .signal-bar[data-level="2"] { background: var(--warning); }
+
+.signal-meter.strength-3 .signal-bar[data-level="1"],
+.signal-meter.strength-3 .signal-bar[data-level="2"],
+.signal-meter.strength-3 .signal-bar[data-level="3"] { background: var(--warning); }
+
+.signal-meter.strength-4 .signal-bar[data-level="1"],
+.signal-meter.strength-4 .signal-bar[data-level="2"],
+.signal-meter.strength-4 .signal-bar[data-level="3"],
+.signal-meter.strength-4 .signal-bar[data-level="4"] { background: var(--success); }
+
+.signal-meter.strength-5 .signal-bar { background: var(--success); }
+
+/* Animated signal bars */
+@keyframes signal-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+}
+
+.signal-meter.active .signal-bar {
+    animation: signal-pulse 1.5s ease-in-out infinite;
+}
+
+.signal-meter.active .signal-bar[data-level="2"] { animation-delay: 0.1s; }
+.signal-meter.active .signal-bar[data-level="3"] { animation-delay: 0.2s; }
+.signal-meter.active .signal-bar[data-level="4"] { animation-delay: 0.3s; }
+.signal-meter.active .signal-bar[data-level="5"] { animation-delay: 0.4s; }
+
+/* Device Meta Info */
+.device-meta {
+    flex: 1;
+}
+
+.meta-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-xs) 0;
+}
+
+.meta-label {
+    font-size: 12px;
+    color: var(--text-muted);
+    min-width: 70px;
+}
+
+.meta-value {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-primary);
+}
+
+.btn-copy {
+    width: 20px;
+    height: 20px;
+    opacity: 0.5;
+}
+
+.btn-copy:hover {
+    opacity: 1;
+    color: var(--success);
+}
+
+.btn-copy.copied {
+    color: var(--success);
+    opacity: 1;
+}
+
+/* Explore Section */
+.explore-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--space-sm);
+}
+
+.explore-header h4 {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.btn-sm {
+    padding: var(--space-xs) var(--space-sm);
+    font-size: 12px;
+}
+
+.explore-hint {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: var(--space-md);
+}
+
+.explore-content {
+    background: var(--bg-elevated);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.explore-content:empty {
+    display: none;
+}
+
+.explore-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
+    padding: var(--space-lg);
+    color: var(--text-muted);
+}
+
+.explore-loading .spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+.explore-error {
+    padding: var(--space-md);
+    color: var(--danger);
+    font-size: 13px;
+    text-align: center;
+}
+
+/* Device Info Results */
+.device-info-section {
+    padding: var(--space-md);
+    border-bottom: 1px solid var(--border);
+}
+
+.device-info-section:last-child {
+    border-bottom: none;
+}
+
+.device-info-section h5 {
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-secondary);
+    margin-bottom: var(--space-sm);
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
+.device-info-section h5 .battery-icon {
+    color: var(--success);
+}
+
+.device-info-section h5 .battery-icon.low {
+    color: var(--danger);
+}
+
+.info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-xs) var(--space-md);
+}
+
+.info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.info-item .label {
+    font-size: 10px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+}
+
+.info-item .value {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-primary);
+}
+
+/* Service Tree */
+.service-tree {
+    padding: var(--space-md);
+}
+
+.service-item {
+    margin-bottom: var(--space-sm);
+}
+
+.service-item:last-child {
+    margin-bottom: 0;
+}
+
+.service-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-xs) 0;
+    cursor: pointer;
+    color: var(--text-primary);
+    font-size: 13px;
+}
+
+.service-header:hover {
+    color: var(--accent);
+}
+
+.service-header .chevron {
+    width: 16px;
+    height: 16px;
+    transition: transform 200ms ease;
+    color: var(--text-muted);
+}
+
+.service-item.expanded .service-header .chevron {
+    transform: rotate(90deg);
+}
+
+.service-name {
+    font-weight: 500;
+}
+
+.service-uuid {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-left: auto;
+}
+
+.service-chars {
+    display: none;
+    padding-left: var(--space-lg);
+    margin-top: var(--space-xs);
+}
+
+.service-item.expanded .service-chars {
+    display: block;
+}
+
+.char-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-xs) 0;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.char-item::before {
+    content: '';
+    width: 4px;
+    height: 4px;
+    background: var(--border);
+    border-radius: 50%;
+}
+
+.char-props {
+    display: flex;
+    gap: 4px;
+    margin-left: auto;
+}
+
+.char-prop {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    padding: 2px 4px;
+    background: var(--bg-surface);
+    border-radius: 3px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+}
+
+.char-prop.read { color: var(--success); }
+.char-prop.write { color: var(--warning); }
+.char-prop.notify { color: var(--accent); }

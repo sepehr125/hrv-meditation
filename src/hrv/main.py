@@ -204,6 +204,36 @@ class MessageResponse(BaseModel):
     success: bool
 
 
+class GattCharacteristic(BaseModel):
+    uuid: str
+    name: str
+    properties: list[str]
+
+
+class GattService(BaseModel):
+    uuid: str
+    name: str
+    characteristics: list[GattCharacteristic]
+
+
+class DeviceInfoData(BaseModel):
+    manufacturer: str | None = None
+    model: str | None = None
+    serial: str | None = None
+    hardware_rev: str | None = None
+    firmware_rev: str | None = None
+    software_rev: str | None = None
+
+
+class DeviceExploreResponse(BaseModel):
+    name: str
+    address: str
+    rssi: int
+    services: list[GattService]
+    device_info: DeviceInfoData | None = None
+    battery_level: int | None = None
+
+
 # ============================================================================
 # REST API Endpoints
 # ============================================================================
@@ -396,6 +426,126 @@ async def stop_session():
     })
 
     return session
+
+
+# ============================================================================
+# Device Exploration
+# ============================================================================
+
+# Standard BLE service/characteristic UUIDs and their names
+GATT_SERVICE_NAMES = {
+    "00001800-0000-1000-8000-00805f9b34fb": "Generic Access",
+    "00001801-0000-1000-8000-00805f9b34fb": "Generic Attribute",
+    "0000180a-0000-1000-8000-00805f9b34fb": "Device Information",
+    "0000180d-0000-1000-8000-00805f9b34fb": "Heart Rate",
+    "0000180f-0000-1000-8000-00805f9b34fb": "Battery Service",
+    "00001810-0000-1000-8000-00805f9b34fb": "Blood Pressure",
+    "00001816-0000-1000-8000-00805f9b34fb": "Cycling Speed and Cadence",
+    "00001818-0000-1000-8000-00805f9b34fb": "Cycling Power",
+    "00001819-0000-1000-8000-00805f9b34fb": "Location and Navigation",
+}
+
+GATT_CHAR_NAMES = {
+    "00002a00-0000-1000-8000-00805f9b34fb": "Device Name",
+    "00002a01-0000-1000-8000-00805f9b34fb": "Appearance",
+    "00002a19-0000-1000-8000-00805f9b34fb": "Battery Level",
+    "00002a23-0000-1000-8000-00805f9b34fb": "System ID",
+    "00002a24-0000-1000-8000-00805f9b34fb": "Model Number",
+    "00002a25-0000-1000-8000-00805f9b34fb": "Serial Number",
+    "00002a26-0000-1000-8000-00805f9b34fb": "Firmware Revision",
+    "00002a27-0000-1000-8000-00805f9b34fb": "Hardware Revision",
+    "00002a28-0000-1000-8000-00805f9b34fb": "Software Revision",
+    "00002a29-0000-1000-8000-00805f9b34fb": "Manufacturer Name",
+    "00002a37-0000-1000-8000-00805f9b34fb": "Heart Rate Measurement",
+    "00002a38-0000-1000-8000-00805f9b34fb": "Body Sensor Location",
+    "00002a39-0000-1000-8000-00805f9b34fb": "Heart Rate Control Point",
+}
+
+# Device Information Service characteristic UUIDs
+DEVICE_INFO_CHARS = {
+    "manufacturer": "00002a29-0000-1000-8000-00805f9b34fb",
+    "model": "00002a24-0000-1000-8000-00805f9b34fb",
+    "serial": "00002a25-0000-1000-8000-00805f9b34fb",
+    "hardware_rev": "00002a27-0000-1000-8000-00805f9b34fb",
+    "firmware_rev": "00002a26-0000-1000-8000-00805f9b34fb",
+    "software_rev": "00002a28-0000-1000-8000-00805f9b34fb",
+}
+
+
+class ExploreRequest(BaseModel):
+    name: str = "Unknown"
+    rssi: int = 0
+
+
+@app.post("/api/device/{address}/explore", response_model=DeviceExploreResponse)
+async def explore_device(address: str, request: ExploreRequest):
+    """
+    Temporarily connect to a device to discover its GATT services and characteristics.
+    
+    WARNING: This will disconnect the device from any other controller it's connected to.
+    """
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    from bleak import BleakClient
+    from bleak.exc import BleakError
+
+    services_list: list[GattService] = []
+    device_info = DeviceInfoData()
+    battery_level: int | None = None
+
+    try:
+        async with BleakClient(address, timeout=15.0) as client:
+            # Enumerate all services and characteristics
+            for service in client.services:
+                uuid_str = str(service.uuid).lower()
+                service_name = GATT_SERVICE_NAMES.get(uuid_str, service.description or "Unknown Service")
+                
+                chars: list[GattCharacteristic] = []
+                for char in service.characteristics:
+                    char_uuid = str(char.uuid).lower()
+                    char_name = GATT_CHAR_NAMES.get(char_uuid, char.description or "Unknown")
+                    props = [p for p in char.properties]
+                    chars.append(GattCharacteristic(uuid=char_uuid, name=char_name, properties=props))
+                
+                services_list.append(GattService(
+                    uuid=uuid_str,
+                    name=service_name,
+                    characteristics=chars,
+                ))
+
+            # Read Device Information Service characteristics
+            for field, char_uuid in DEVICE_INFO_CHARS.items():
+                try:
+                    data = await client.read_gatt_char(char_uuid)
+                    value = data.decode("utf-8").strip("\x00")
+                    setattr(device_info, field, value)
+                except Exception:
+                    pass  # Characteristic not available
+
+            # Read battery level
+            try:
+                battery_data = await client.read_gatt_char("00002a19-0000-1000-8000-00805f9b34fb")
+                battery_level = battery_data[0]
+            except Exception:
+                pass  # Battery service not available
+
+    except BleakError as e:
+        raise HTTPException(status_code=400, detail=f"Failed to connect: {e}")
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=408, detail="Connection timed out")
+
+    # Check if we got any device info
+    has_device_info = any(getattr(device_info, f) for f in DEVICE_INFO_CHARS.keys())
+
+    return DeviceExploreResponse(
+        name=request.name,
+        address=address,
+        rssi=request.rssi,
+        services=services_list,
+        device_info=device_info if has_device_info else None,
+        battery_level=battery_level,
+    )
 
 
 # ============================================================================

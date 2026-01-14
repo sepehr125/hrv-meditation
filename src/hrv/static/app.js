@@ -578,16 +578,31 @@ function displayDevices(devices) {
         return;
     }
     
+    // Store devices in state for modal access
+    state.scannedDevices = devices;
+    
     elements.deviceList.innerHTML = devices.map(d => `
-        <div class="device-item" data-address="${d.address}" data-name="${d.name}">
-            <span class="device-name">${d.name}</span>
-            <span class="device-rssi">${d.rssi} dBm</span>
+        <div class="device-item" data-address="${d.address}" data-name="${d.name}" data-rssi="${d.rssi}" data-has-hr="${d.has_heart_rate_service}">
+            <button class="btn-icon device-info-btn" data-address="${d.address}" title="Device Info">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/>
+                    <line x1="12" y1="16" x2="12" y2="12"/>
+                    <line x1="12" y1="8" x2="12.01" y2="8"/>
+                </svg>
+            </button>
+            <div class="device-item-content">
+                <span class="device-name">${d.name}</span>
+                <span class="device-rssi">${d.rssi} dBm</span>
+            </div>
         </div>
     `).join('');
     
-    // Add click handlers
+    // Add click handlers for device selection
     elements.deviceList.querySelectorAll('.device-item').forEach(item => {
-        item.addEventListener('click', () => {
+        item.addEventListener('click', (e) => {
+            // Don't select if clicking info button
+            if (e.target.closest('.device-info-btn')) return;
+            
             // Remove previous selection
             elements.deviceList.querySelectorAll('.device-item').forEach(i => {
                 i.classList.remove('selected');
@@ -598,8 +613,22 @@ function displayDevices(devices) {
             state.selectedDevice = {
                 address: item.dataset.address,
                 name: item.dataset.name,
+                rssi: parseInt(item.dataset.rssi),
+                has_heart_rate_service: item.dataset.hasHr === 'true',
             };
             elements.connectBtn.disabled = false;
+        });
+    });
+    
+    // Add click handlers for info buttons
+    elements.deviceList.querySelectorAll('.device-info-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const address = btn.dataset.address;
+            const device = devices.find(d => d.address === address);
+            if (device) {
+                openDeviceModal(device);
+            }
         });
     });
 }
@@ -846,6 +875,311 @@ function returnToLive() {
 }
 
 // ============================================================================
+// Device Info Modal
+// ============================================================================
+
+// Modal elements (cached on first use)
+let modalElements = null;
+
+function getModalElements() {
+    if (!modalElements) {
+        modalElements = {
+            overlay: document.getElementById('deviceModal'),
+            deviceName: document.getElementById('modalDeviceName'),
+            deviceAddress: document.getElementById('modalDeviceAddress'),
+            deviceRssi: document.getElementById('modalDeviceRssi'),
+            hasHR: document.getElementById('modalHasHR'),
+            signalMeter: document.getElementById('signalMeter'),
+            exploreBtn: document.getElementById('exploreBtn'),
+            exploreContent: document.getElementById('exploreContent'),
+            closeBtn: document.getElementById('modalCloseBtn'),
+            cancelBtn: document.getElementById('modalCancelBtn'),
+            connectBtn: document.getElementById('modalConnectBtn'),
+            copyAddressBtn: document.getElementById('copyAddressBtn'),
+        };
+    }
+    return modalElements;
+}
+
+// Current device being viewed in modal
+let modalDevice = null;
+
+function openDeviceModal(device) {
+    const modal = getModalElements();
+    modalDevice = device;
+    
+    // Populate basic info
+    modal.deviceName.textContent = device.name;
+    modal.deviceAddress.textContent = device.address;
+    modal.deviceRssi.textContent = `${device.rssi} dBm`;
+    modal.hasHR.textContent = device.has_heart_rate_service ? 'Yes' : 'No';
+    modal.hasHR.style.color = device.has_heart_rate_service ? 'var(--success)' : 'var(--text-muted)';
+    
+    // Update signal strength meter
+    updateSignalMeter(device.rssi);
+    
+    // Clear previous explore results
+    modal.exploreContent.innerHTML = '';
+    modal.exploreBtn.disabled = false;
+    modal.exploreBtn.innerHTML = `
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        Explore
+    `;
+    
+    // Show modal
+    modal.overlay.classList.add('active');
+}
+
+function closeDeviceModal() {
+    const modal = getModalElements();
+    modal.overlay.classList.remove('active');
+    modalDevice = null;
+}
+
+function updateSignalMeter(rssi) {
+    const modal = getModalElements();
+    const meter = modal.signalMeter;
+    
+    // Remove all strength classes
+    meter.className = 'signal-meter active';
+    
+    // RSSI ranges: -30 (excellent) to -100 (very weak)
+    // Map to 1-5 strength levels
+    let strength;
+    if (rssi >= -50) strength = 5;
+    else if (rssi >= -60) strength = 4;
+    else if (rssi >= -70) strength = 3;
+    else if (rssi >= -80) strength = 2;
+    else strength = 1;
+    
+    meter.classList.add(`strength-${strength}`);
+}
+
+async function exploreDevice() {
+    if (!modalDevice) return;
+    
+    const modal = getModalElements();
+    
+    // Show loading state
+    modal.exploreBtn.disabled = true;
+    modal.exploreBtn.innerHTML = `
+        <div class="spinner" style="width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite;"></div>
+        Exploring...
+    `;
+    modal.exploreContent.innerHTML = `
+        <div class="explore-loading">
+            <div class="spinner"></div>
+            <span>Connecting to device...</span>
+        </div>
+    `;
+    
+    try {
+        const response = await fetch(`/api/device/${encodeURIComponent(modalDevice.address)}/explore`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: modalDevice.name,
+                rssi: modalDevice.rssi,
+            }),
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.detail || 'Exploration failed');
+        }
+        
+        const data = await response.json();
+        displayExploreResults(data);
+        
+    } catch (error) {
+        console.error('Explore failed:', error);
+        modal.exploreContent.innerHTML = `
+            <div class="explore-error">
+                <p>Failed to explore device: ${error.message}</p>
+            </div>
+        `;
+    } finally {
+        modal.exploreBtn.disabled = false;
+        modal.exploreBtn.innerHTML = `
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            Explore
+        `;
+    }
+}
+
+function displayExploreResults(data) {
+    const modal = getModalElements();
+    let html = '';
+    
+    // Device Information section
+    if (data.device_info) {
+        const info = data.device_info;
+        const fields = [];
+        if (info.manufacturer) fields.push({ label: 'Manufacturer', value: info.manufacturer });
+        if (info.model) fields.push({ label: 'Model', value: info.model });
+        if (info.serial) fields.push({ label: 'Serial', value: info.serial });
+        if (info.firmware_rev) fields.push({ label: 'Firmware', value: info.firmware_rev });
+        if (info.hardware_rev) fields.push({ label: 'Hardware', value: info.hardware_rev });
+        if (info.software_rev) fields.push({ label: 'Software', value: info.software_rev });
+        
+        if (fields.length > 0) {
+            html += `
+                <div class="device-info-section">
+                    <h5>Device Information</h5>
+                    <div class="info-grid">
+                        ${fields.map(f => `
+                            <div class="info-item">
+                                <span class="label">${f.label}</span>
+                                <span class="value">${f.value}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+    }
+    
+    // Battery section
+    if (data.battery_level !== null && data.battery_level !== undefined) {
+        const batteryClass = data.battery_level <= 20 ? 'low' : '';
+        html += `
+            <div class="device-info-section">
+                <h5>
+                    <span class="battery-icon ${batteryClass}">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="1" y="6" width="18" height="12" rx="2" ry="2"/>
+                            <line x1="23" y1="10" x2="23" y2="14"/>
+                        </svg>
+                    </span>
+                    Battery: ${data.battery_level}%
+                </h5>
+            </div>
+        `;
+    }
+    
+    // Services section
+    if (data.services && data.services.length > 0) {
+        html += `
+            <div class="device-info-section">
+                <h5>GATT Services (${data.services.length})</h5>
+                <div class="service-tree">
+                    ${data.services.map((service, idx) => `
+                        <div class="service-item" data-idx="${idx}">
+                            <div class="service-header" onclick="toggleService(${idx})">
+                                <svg class="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="9 18 15 12 9 6"/>
+                                </svg>
+                                <span class="service-name">${service.name}</span>
+                                <span class="service-uuid">${formatUUID(service.uuid)}</span>
+                            </div>
+                            <div class="service-chars">
+                                ${service.characteristics.map(char => `
+                                    <div class="char-item">
+                                        <span>${char.name}</span>
+                                        <div class="char-props">
+                                            ${char.properties.map(p => `<span class="char-prop ${p.toLowerCase()}">${p[0]}</span>`).join('')}
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }
+    
+    if (!html) {
+        html = `<div class="explore-error"><p>No additional information available.</p></div>`;
+    }
+    
+    modal.exploreContent.innerHTML = html;
+}
+
+function toggleService(idx) {
+    const serviceItem = document.querySelector(`.service-item[data-idx="${idx}"]`);
+    if (serviceItem) {
+        serviceItem.classList.toggle('expanded');
+    }
+}
+
+function formatUUID(uuid) {
+    // Show short form for standard UUIDs
+    if (uuid.endsWith('-0000-1000-8000-00805f9b34fb')) {
+        return uuid.substring(4, 8).toUpperCase();
+    }
+    return uuid.substring(0, 8) + '...';
+}
+
+async function copyDeviceAddress() {
+    if (!modalDevice) return;
+    
+    const modal = getModalElements();
+    try {
+        await navigator.clipboard.writeText(modalDevice.address);
+        modal.copyAddressBtn.classList.add('copied');
+        setTimeout(() => {
+            modal.copyAddressBtn.classList.remove('copied');
+        }, 1500);
+    } catch (err) {
+        console.error('Failed to copy:', err);
+    }
+}
+
+function connectFromModal() {
+    if (!modalDevice) return;
+    
+    // Set as selected device
+    state.selectedDevice = {
+        address: modalDevice.address,
+        name: modalDevice.name,
+    };
+    
+    // Close modal
+    closeDeviceModal();
+    
+    // Trigger connect
+    connectDevice();
+}
+
+function initModalEventListeners() {
+    const modal = getModalElements();
+    
+    // Close buttons
+    modal.closeBtn.addEventListener('click', closeDeviceModal);
+    modal.cancelBtn.addEventListener('click', closeDeviceModal);
+    
+    // Click outside to close
+    modal.overlay.addEventListener('click', (e) => {
+        if (e.target === modal.overlay) {
+            closeDeviceModal();
+        }
+    });
+    
+    // Escape key to close
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && modal.overlay.classList.contains('active')) {
+            closeDeviceModal();
+        }
+    });
+    
+    // Explore button
+    modal.exploreBtn.addEventListener('click', exploreDevice);
+    
+    // Copy address button
+    modal.copyAddressBtn.addEventListener('click', copyDeviceAddress);
+    
+    // Connect button
+    modal.connectBtn.addEventListener('click', connectFromModal);
+}
+
+// ============================================================================
 // Initialize
 // ============================================================================
 
@@ -857,6 +1191,9 @@ function init() {
     elements.stopBtn.addEventListener('click', stopSession);
     elements.liveBtn.addEventListener('click', returnToLive);
     elements.editBtn.addEventListener('click', toggleEditMode);
+    
+    // Initialize modal
+    initModalEventListeners();
     
     // Initialize chart
     initChart();
