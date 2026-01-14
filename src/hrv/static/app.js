@@ -16,6 +16,8 @@ const state = {
     hrData: [],
     rrData: [],
     maxDataPoints: 60, // 1 minute of data at ~1Hz
+    viewMode: 'live',        // 'live' | 'history'
+    viewingSessionId: null,  // session ID when viewing history
 };
 
 // ============================================================================
@@ -38,6 +40,7 @@ const elements = {
     rmssdValue: document.getElementById('rmssdValue'),
     sdnnValue: document.getElementById('sdnnValue'),
     avgHRValue: document.getElementById('avgHRValue'),
+    liveBtn: document.getElementById('liveBtn'),
 };
 
 // ============================================================================
@@ -90,6 +93,9 @@ function handleMessage(data) {
 }
 
 function handleHeartRateData(data) {
+    // Ignore live data while viewing history
+    if (state.viewMode === 'history') return;
+    
     // Update current HR display
     const hrValue = elements.currentHR.querySelector('.hr-value');
     hrValue.textContent = data.hr;
@@ -103,7 +109,7 @@ function handleHeartRateData(data) {
         second: '2-digit' 
     });
     
-    state.hrData.push({ time: timeLabel, hr: data.hr });
+    state.hrData.push({ time: timeLabel, hr: data.hr, rr: data.rr || [] });
     
     // Keep only recent data
     if (state.hrData.length > state.maxDataPoints) {
@@ -202,7 +208,14 @@ function initChart() {
                     padding: 12,
                     displayColors: false,
                     callbacks: {
-                        label: (context) => `${context.parsed.y} BPM`
+                        label: (context) => {
+                            const point = state.hrData[context.dataIndex];
+                            const lines = [`${context.parsed.y} BPM`];
+                            if (point && point.rr && point.rr.length > 0) {
+                                lines.push(`RR: ${point.rr.map(r => Math.round(r)).join(', ')} ms`);
+                            }
+                            return lines;
+                        }
                     }
                 }
             },
@@ -521,6 +534,8 @@ function displaySessions(sessions) {
         return;
     }
     
+    const isRecording = !!state.activeSession;
+    
     elements.sessionList.innerHTML = sessions.slice(0, 10).map(s => {
         const date = new Date(s.started_at);
         const dateStr = date.toLocaleDateString('en-US', { 
@@ -532,9 +547,12 @@ function displaySessions(sessions) {
         
         const stats = s.stats || {};
         const duration = stats.duration_seconds ? Math.round(stats.duration_seconds / 60) : 0;
+        const isActive = state.viewingSessionId === s.id;
+        const disabledClass = isRecording ? 'disabled' : '';
+        const activeClass = isActive ? 'active' : '';
         
         return `
-            <div class="session-item" data-id="${s.id}">
+            <div class="session-item ${disabledClass} ${activeClass}" data-id="${s.id}">
                 <div class="session-date">${dateStr}</div>
                 <div class="session-stats">
                     <span>HR: <strong>${stats.avg_heart_rate || '--'}</strong></span>
@@ -544,6 +562,98 @@ function displaySessions(sessions) {
             </div>
         `;
     }).join('');
+    
+    // Add click handlers for session items
+    elements.sessionList.querySelectorAll('.session-item').forEach(item => {
+        item.addEventListener('click', () => {
+            // Block if recording
+            if (state.activeSession) return;
+            
+            const sessionId = item.dataset.id;
+            viewSessionHistory(sessionId);
+        });
+    });
+}
+
+async function viewSessionHistory(sessionId) {
+    try {
+        // Fetch session data
+        const response = await fetch(`/api/sessions/${sessionId}/data`);
+        const dataPoints = await response.json();
+        
+        if (!dataPoints || dataPoints.length === 0) {
+            console.warn('No data for session:', sessionId);
+            return;
+        }
+        
+        // Update state
+        state.viewMode = 'history';
+        state.viewingSessionId = sessionId;
+        
+        // Parse data points into chart format
+        state.hrData = dataPoints.map(d => {
+            const timestamp = new Date(d.ts);
+            const timeLabel = timestamp.toLocaleTimeString('en-US', { 
+                hour12: false, 
+                hour: '2-digit', 
+                minute: '2-digit', 
+                second: '2-digit' 
+            });
+            return { time: timeLabel, hr: d.hr, rr: d.rr || [] };
+        });
+        
+        // Collect all RR intervals for stats
+        state.rrData = dataPoints.flatMap(d => d.rr || []);
+        
+        // Update chart
+        updateChart();
+        
+        // Update HRV stats from historical data
+        updateHRVStats();
+        
+        // Update HR display to show average or last value
+        const hrValue = elements.currentHR.querySelector('.hr-value');
+        const lastHR = dataPoints[dataPoints.length - 1]?.hr;
+        hrValue.textContent = lastHR || '--';
+        
+        // Show Live button
+        elements.liveBtn.style.display = 'flex';
+        
+        // Update session list to show active state
+        loadSessions();
+        
+    } catch (error) {
+        console.error('Failed to load session data:', error);
+    }
+}
+
+function returnToLive() {
+    // Reset view mode
+    state.viewMode = 'live';
+    state.viewingSessionId = null;
+    
+    // Clear chart data
+    state.hrData = [];
+    state.rrData = [];
+    updateChart();
+    
+    // Reset stats display
+    elements.rmssdValue.textContent = '--';
+    elements.sdnnValue.textContent = '--';
+    elements.avgHRValue.textContent = '--';
+    
+    // Reset HR display
+    const hrValue = elements.currentHR.querySelector('.hr-value');
+    hrValue.textContent = '--';
+    
+    // Clear RR stream
+    elements.rrStream.innerHTML = '<p class="empty-state">Waiting for data...</p>';
+    
+    // Hide Live button
+    elements.liveBtn.style.display = 'none';
+    
+    // Refresh session list to remove active highlight
+    loadSessions();
 }
 
 // ============================================================================
@@ -556,6 +666,7 @@ function init() {
     elements.connectBtn.addEventListener('click', connectDevice);
     elements.startBtn.addEventListener('click', startSession);
     elements.stopBtn.addEventListener('click', stopSession);
+    elements.liveBtn.addEventListener('click', returnToLive);
     
     // Initialize chart
     initChart();

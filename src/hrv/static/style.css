@@ -285,6 +285,26 @@ body::before {
     border-radius: 2px;
 }
 
+.btn-live {
+    background: var(--bg-elevated);
+    color: var(--success);
+    border: 1px solid var(--success);
+    padding: var(--space-xs) var(--space-md);
+}
+
+.btn-live:hover {
+    background: rgba(78, 205, 196, 0.15);
+}
+
+.btn-live .live-icon {
+    animation: pulse-live 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse-live {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+
 .button-group {
     display: flex;
     gap: var(--space-sm);
@@ -373,6 +393,20 @@ body::before {
 
 .session-item:hover {
     border-color: var(--border-focus);
+}
+
+.session-item.disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.session-item.disabled:hover {
+    border-color: var(--border);
+}
+
+.session-item.active {
+    border-color: var(--success);
+    background: rgba(78, 205, 196, 0.1);
 }
 
 .session-date {
