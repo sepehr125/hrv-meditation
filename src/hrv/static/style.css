@@ -548,6 +548,68 @@ body::before {
     color: var(--text-secondary);
 }
 
+/* ============================================================================
+   Coherence Score Display
+   ============================================================================ */
+
+.coherence-score {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: var(--space-sm) var(--space-lg);
+    background: var(--bg-elevated);
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    transition: var(--transition-normal);
+}
+
+.coherence-value {
+    font-family: var(--font-mono);
+    font-size: 32px;
+    font-weight: 600;
+    color: var(--text-muted);
+    line-height: 1;
+    transition: var(--transition-fast);
+}
+
+.coherence-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-muted);
+}
+
+/* Coherence level colors */
+.coherence-score.low {
+    border-color: var(--danger);
+}
+
+.coherence-score.low .coherence-value {
+    color: var(--danger);
+}
+
+.coherence-score.medium {
+    border-color: var(--warning);
+}
+
+.coherence-score.medium .coherence-value {
+    color: var(--warning);
+}
+
+.coherence-score.high {
+    border-color: var(--success);
+    box-shadow: 0 0 20px rgba(78, 205, 196, 0.2);
+}
+
+.coherence-score.high .coherence-value {
+    color: var(--success);
+}
+
+/* ============================================================================
+   Current HR Display
+   ============================================================================ */
+
 .current-hr {
     display: flex;
     align-items: baseline;

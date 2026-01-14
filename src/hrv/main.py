@@ -46,7 +46,7 @@ class AppState:
         if self.session_manager.active_session:
             self.session_manager.record_data(data)
 
-        # Broadcast to WebSocket clients
+        # Broadcast heart rate to WebSocket clients
         asyncio.create_task(self.ws_manager.broadcast({
             "type": "hr",
             "hr": data.heart_rate,
@@ -54,6 +54,20 @@ class AppState:
             "contact": data.sensor_contact,
             "ts": data.timestamp.isoformat(),
         }))
+        
+        # Update coherence tracker with RR data (works even without active session)
+        if data.rr_intervals:
+            coherence_result = self.session_manager.add_rr_data(
+                list(data.rr_intervals),
+                data.timestamp.timestamp(),
+            )
+            
+            # If coherence was recalculated, broadcast it
+            if coherence_result:
+                asyncio.create_task(self.ws_manager.broadcast({
+                    "type": "coherence",
+                    **coherence_result.to_dict(),
+                }))
 
     def _on_state_change(self, state: ConnectionState, message: str | None) -> None:
         """Handle BLE state changes."""

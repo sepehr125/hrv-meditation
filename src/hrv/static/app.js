@@ -36,6 +36,7 @@ const elements = {
     sessionInfo: document.getElementById('sessionInfo'),
     sessionList: document.getElementById('sessionList'),
     currentHR: document.getElementById('currentHR'),
+    coherenceScore: document.getElementById('coherenceScore'),
     hrChart: document.getElementById('hrChart'),
     rrStream: document.getElementById('rrStream'),
     rmssdValue: document.getElementById('rmssdValue'),
@@ -82,6 +83,9 @@ function handleMessage(data) {
         case 'hr':
             handleHeartRateData(data);
             break;
+        case 'coherence':
+            handleCoherenceData(data);
+            break;
         case 'status':
             handleStatusUpdate(data);
             break;
@@ -92,6 +96,22 @@ function handleMessage(data) {
             console.log('WebSocket:', data.message);
             break;
     }
+}
+
+function handleCoherenceData(data) {
+    // Ignore coherence updates while viewing history
+    if (state.viewMode === 'history') return;
+    
+    // Update coherence display
+    const scoreEl = elements.coherenceScore;
+    const valueEl = scoreEl.querySelector('.coherence-value');
+    
+    // Update value
+    valueEl.textContent = data.ratio.toFixed(1);
+    
+    // Update level class for color coding
+    scoreEl.classList.remove('low', 'medium', 'high');
+    scoreEl.classList.add(data.level);
 }
 
 function handleHeartRateData(data) {
@@ -770,6 +790,11 @@ function returnToLive() {
     // Reset HR display
     const hrValue = elements.currentHR.querySelector('.hr-value');
     hrValue.textContent = '--';
+    
+    // Reset coherence display
+    const coherenceValue = elements.coherenceScore.querySelector('.coherence-value');
+    coherenceValue.textContent = '--';
+    elements.coherenceScore.classList.remove('low', 'medium', 'high');
     
     // Clear RR stream
     elements.rrStream.innerHTML = '<p class="empty-state">Waiting for data...</p>';

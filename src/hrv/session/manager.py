@@ -2,6 +2,7 @@
 
 import json
 import math
+import time
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -11,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 
 from hrv.ble.parser import HeartRateData
 from hrv.session.models import Base, Session, SessionCreate, SessionStats, SessionTable
+from hrv.session.coherence import CoherenceTracker, CoherenceResult
 
 
 class SessionManager:
@@ -63,6 +65,12 @@ class SessionManager:
         self._hr_values: list[int] = []
         self._rr_values: list[float] = []
         self._data_points: int = 0
+        
+        # Coherence tracking (works even without active session)
+        self._coherence_tracker = CoherenceTracker(
+            window_duration=64.0,  # 64 seconds per HeartMath spec
+            update_interval=5.0,   # Update every 5 seconds
+        )
 
     @property
     def active_session(self) -> Session | None:
@@ -116,6 +124,9 @@ class SessionManager:
         self._hr_values = []
         self._rr_values = []
         self._data_points = 0
+        
+        # Reset coherence tracker for fresh session
+        self._coherence_tracker.reset()
 
         return Session.from_db(self._active_session, is_active=True)
 
@@ -141,6 +152,38 @@ class SessionManager:
         self._hr_values.append(data.heart_rate)
         self._rr_values.extend(data.rr_intervals)
         self._data_points += 1
+
+    def add_rr_data(self, rr_intervals: list[float], timestamp: float | None = None) -> CoherenceResult | None:
+        """
+        Add RR interval data for coherence tracking.
+        
+        This can be called independently of session recording to track
+        coherence in real-time during live monitoring.
+        
+        Args:
+            rr_intervals: RR intervals in milliseconds
+            timestamp: Unix timestamp (defaults to current time)
+            
+        Returns:
+            CoherenceResult if coherence was recalculated, None otherwise
+        """
+        if timestamp is None:
+            timestamp = time.time()
+        
+        return self._coherence_tracker.add_rr_intervals(rr_intervals, timestamp)
+
+    def get_coherence(self) -> CoherenceResult | None:
+        """
+        Get the current coherence measurement.
+        
+        Returns:
+            Most recent CoherenceResult, or None if not enough data
+        """
+        return self._coherence_tracker.get_current_coherence()
+
+    def reset_coherence(self) -> None:
+        """Reset the coherence tracker (e.g., when starting a new session)."""
+        self._coherence_tracker.reset()
 
     def end_session(self) -> Session:
         """
