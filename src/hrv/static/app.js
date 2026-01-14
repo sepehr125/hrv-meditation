@@ -29,10 +29,20 @@ const state = {
 
 const elements = {
     connectionStatus: document.getElementById('connectionStatus'),
-    deviceInfo: document.getElementById('deviceInfo'),
+    // Device dropdown elements
+    deviceDropdown: document.getElementById('deviceDropdown'),
+    deviceDropdownTrigger: document.getElementById('deviceDropdownTrigger'),
+    deviceDropdownMenu: document.getElementById('deviceDropdownMenu'),
+    deviceDropdownName: document.getElementById('deviceDropdownName'),
+    deviceDropdownStatus: document.getElementById('deviceDropdownStatus'),
+    dropdownConnectedInfo: document.getElementById('dropdownConnectedInfo'),
+    connectedDeviceName: document.getElementById('connectedDeviceName'),
+    connectedDeviceAddress: document.getElementById('connectedDeviceAddress'),
+    disconnectBtn: document.getElementById('disconnectBtn'),
     deviceList: document.getElementById('deviceList'),
     scanBtn: document.getElementById('scanBtn'),
-    connectBtn: document.getElementById('connectBtn'),
+    scanBtnText: document.getElementById('scanBtnText'),
+    // Session elements
     startBtn: document.getElementById('startBtn'),
     stopBtn: document.getElementById('stopBtn'),
     sessionInfo: document.getElementById('sessionInfo'),
@@ -172,9 +182,11 @@ function handleStatusUpdate(data) {
         updateConnectionStatus('disconnected');
     }
     
+    // Update dropdown state
+    updateDeviceDropdownState();
+    
     // Update UI state
     elements.startBtn.disabled = !data.connected;
-    elements.connectBtn.disabled = state.connected;
 }
 
 function handleSessionUpdate(data) {
@@ -398,6 +410,46 @@ function addRRData(time, rrValues) {
 }
 
 // ============================================================================
+// Device Dropdown
+// ============================================================================
+
+function toggleDeviceDropdown() {
+    elements.deviceDropdown.classList.toggle('open');
+}
+
+function closeDeviceDropdown() {
+    elements.deviceDropdown.classList.remove('open');
+}
+
+function updateDeviceDropdownState() {
+    const dropdown = elements.deviceDropdown;
+    
+    // Update dropdown classes
+    dropdown.classList.remove('connected', 'streaming');
+    if (state.connected) {
+        dropdown.classList.add('connected');
+    }
+    if (state.streaming) {
+        dropdown.classList.add('streaming');
+    }
+    
+    // Update trigger text
+    if (state.connected && state.selectedDevice) {
+        elements.deviceDropdownName.textContent = state.selectedDevice.name;
+        elements.deviceDropdownStatus.textContent = state.streaming ? 'Streaming' : 'Connected';
+        
+        // Show connected info in dropdown
+        elements.dropdownConnectedInfo.style.display = 'flex';
+        elements.connectedDeviceName.textContent = state.selectedDevice.name;
+        elements.connectedDeviceAddress.textContent = state.selectedDevice.address;
+    } else {
+        elements.deviceDropdownName.textContent = 'No device';
+        elements.deviceDropdownStatus.textContent = 'Tap to connect';
+        elements.dropdownConnectedInfo.style.display = 'none';
+    }
+}
+
+// ============================================================================
 // API Functions
 // ============================================================================
 
@@ -410,6 +462,14 @@ async function fetchStatus() {
         state.streaming = data.streaming;
         state.activeSession = data.active_session_id;
         
+        // Restore selected device from status if connected
+        if (data.ble_connected && data.device_name) {
+            state.selectedDevice = {
+                name: data.device_name,
+                address: data.device_address || '',
+            };
+        }
+        
         updateUIFromStatus(data);
     } catch (error) {
         console.error('Failed to fetch status:', error);
@@ -418,7 +478,8 @@ async function fetchStatus() {
 
 async function scanDevices() {
     elements.scanBtn.disabled = true;
-    elements.scanBtn.textContent = 'Scanning...';
+    elements.scanBtn.classList.add('scanning');
+    elements.scanBtnText.textContent = 'Scanning...';
     elements.deviceList.innerHTML = '';
     
     try {
@@ -431,32 +492,42 @@ async function scanDevices() {
         elements.deviceList.innerHTML = '<p class="empty-state">Scan failed</p>';
     } finally {
         elements.scanBtn.disabled = false;
-        elements.scanBtn.textContent = 'Scan';
+        elements.scanBtn.classList.remove('scanning');
+        elements.scanBtnText.textContent = 'Scan for devices';
     }
 }
 
-async function connectDevice() {
-    if (!state.selectedDevice) return;
+async function connectDevice(device) {
+    // Use passed device or fall back to selected
+    const targetDevice = device || state.selectedDevice;
+    if (!targetDevice) return;
     
-    elements.connectBtn.disabled = true;
-    elements.connectBtn.textContent = 'Connecting...';
+    state.selectedDevice = targetDevice;
+    
+    // Mark device as connecting
+    const deviceItem = elements.deviceList.querySelector(`[data-address="${targetDevice.address}"]`);
+    if (deviceItem) {
+        deviceItem.classList.add('connecting');
+        const btn = deviceItem.querySelector('.btn-connect');
+        if (btn) btn.textContent = 'Connecting...';
+    }
     
     try {
         const response = await fetch('/api/connect', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                address: state.selectedDevice.address,
-                name: state.selectedDevice.name,
+                address: targetDevice.address,
+                name: targetDevice.name,
             }),
         });
         
         const result = await response.json();
         
         if (result.success) {
-            updateDeviceInfo(state.selectedDevice);
             elements.startBtn.disabled = false;
-            elements.deviceList.innerHTML = '';  // Close scan results
+            closeDeviceDropdown();
+            updateDeviceDropdownState();
         } else {
             alert('Connection failed: ' + result.message);
         }
@@ -464,7 +535,22 @@ async function connectDevice() {
         console.error('Connect failed:', error);
         alert('Connection failed');
     } finally {
-        elements.connectBtn.textContent = 'Connect';
+        if (deviceItem) {
+            deviceItem.classList.remove('connecting');
+            const btn = deviceItem.querySelector('.btn-connect');
+            if (btn) btn.textContent = 'Connect';
+        }
+    }
+}
+
+async function disconnectDevice() {
+    try {
+        await fetch('/api/disconnect', { method: 'POST' });
+        state.selectedDevice = null;
+        updateDeviceDropdownState();
+        elements.startBtn.disabled = true;
+    } catch (error) {
+        console.error('Disconnect failed:', error);
     }
 }
 
@@ -604,16 +690,14 @@ function updateConnectionStatus(status) {
 function updateUIFromStatus(data) {
     if (data.ble_connected) {
         updateConnectionStatus(data.streaming ? 'streaming' : 'connected');
-        elements.deviceInfo.innerHTML = `
-            <p class="device-connected">${data.device_name || 'Connected'}</p>
-        `;
-        elements.connectBtn.disabled = true;
         elements.startBtn.disabled = !data.streaming && !!data.active_session_id;
     } else {
         updateConnectionStatus('disconnected');
-        elements.deviceInfo.innerHTML = '<p class="no-device">No device connected</p>';
         elements.startBtn.disabled = true;
     }
+    
+    // Update device dropdown
+    updateDeviceDropdownState();
     
     if (data.active_session_id) {
         elements.startBtn.style.display = 'none';
@@ -647,29 +731,19 @@ function displayDevices(devices) {
                 <span class="device-name">${d.name}</span>
                 <span class="device-rssi">${d.rssi} dBm</span>
             </div>
+            <button class="btn-connect" data-address="${d.address}">Connect</button>
         </div>
     `).join('');
     
-    // Add click handlers for device selection
-    elements.deviceList.querySelectorAll('.device-item').forEach(item => {
-        item.addEventListener('click', (e) => {
-            // Don't select if clicking info button
-            if (e.target.closest('.device-info-btn')) return;
-            
-            // Remove previous selection
-            elements.deviceList.querySelectorAll('.device-item').forEach(i => {
-                i.classList.remove('selected');
-            });
-            
-            // Select this one
-            item.classList.add('selected');
-            state.selectedDevice = {
-                address: item.dataset.address,
-                name: item.dataset.name,
-                rssi: parseInt(item.dataset.rssi),
-                has_heart_rate_service: item.dataset.hasHr === 'true',
-            };
-            elements.connectBtn.disabled = false;
+    // Add click handlers for connect buttons
+    elements.deviceList.querySelectorAll('.btn-connect').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const address = btn.dataset.address;
+            const device = devices.find(d => d.address === address);
+            if (device) {
+                connectDevice(device);
+            }
         });
     });
     
@@ -684,12 +758,6 @@ function displayDevices(devices) {
             }
         });
     });
-}
-
-function updateDeviceInfo(device) {
-    elements.deviceInfo.innerHTML = `
-        <p class="device-connected">${device.name}</p>
-    `;
 }
 
 function displaySessions(sessions) {
@@ -1250,9 +1318,19 @@ function initModalEventListeners() {
 // ============================================================================
 
 function init() {
-    // Set up event listeners
+    // Set up device dropdown listeners
+    elements.deviceDropdownTrigger.addEventListener('click', toggleDeviceDropdown);
     elements.scanBtn.addEventListener('click', scanDevices);
-    elements.connectBtn.addEventListener('click', connectDevice);
+    elements.disconnectBtn.addEventListener('click', disconnectDevice);
+    
+    // Close dropdown when clicking outside
+    document.addEventListener('click', (e) => {
+        if (!elements.deviceDropdown.contains(e.target)) {
+            closeDeviceDropdown();
+        }
+    });
+    
+    // Set up session listeners
     elements.startBtn.addEventListener('click', startSession);
     elements.stopBtn.addEventListener('click', stopSession);
     elements.liveBtn.addEventListener('click', returnToLive);

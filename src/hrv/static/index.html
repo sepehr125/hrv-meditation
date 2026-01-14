@@ -28,17 +28,44 @@
         <main class="main">
             <!-- Left Panel: Controls & History -->
             <aside class="sidebar">
-                <!-- Device Section -->
-                <section class="panel">
-                    <h2>Device</h2>
-                    <div class="device-info" id="deviceInfo">
-                        <p class="no-device">No device connected</p>
+                <!-- Device Dropdown Section -->
+                <section class="panel device-panel">
+                    <div class="device-dropdown" id="deviceDropdown">
+                        <button class="device-dropdown-trigger" id="deviceDropdownTrigger">
+                            <div class="device-dropdown-info">
+                                <span class="device-dropdown-name" id="deviceDropdownName">No device</span>
+                                <span class="device-dropdown-status" id="deviceDropdownStatus">Tap to connect</span>
+                            </div>
+                            <svg class="dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"/>
+                            </svg>
+                        </button>
+                        <div class="device-dropdown-menu" id="deviceDropdownMenu">
+                            <!-- Connected device info (shown when connected) -->
+                            <div class="dropdown-connected-info" id="dropdownConnectedInfo" style="display: none;">
+                                <div class="connected-device-details">
+                                    <span class="connected-device-name" id="connectedDeviceName">--</span>
+                                    <span class="connected-device-address" id="connectedDeviceAddress">--</span>
+                                </div>
+                                <button class="btn btn-secondary btn-sm" id="disconnectBtn">Disconnect</button>
+                            </div>
+                            <!-- Scan section -->
+                            <div class="dropdown-scan-section">
+                                <button class="btn btn-secondary dropdown-scan-btn" id="scanBtn">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <circle cx="12" cy="12" r="10"/>
+                                        <line x1="22" y1="12" x2="18" y2="12"/>
+                                        <line x1="6" y1="12" x2="2" y2="12"/>
+                                        <line x1="12" y1="6" x2="12" y2="2"/>
+                                        <line x1="12" y1="22" x2="12" y2="18"/>
+                                    </svg>
+                                    <span id="scanBtnText">Scan for devices</span>
+                                </button>
+                            </div>
+                            <!-- Device list -->
+                            <div class="dropdown-device-list" id="deviceList"></div>
+                        </div>
                     </div>
-                    <div class="button-group">
-                        <button class="btn btn-secondary" id="scanBtn">Scan</button>
-                        <button class="btn btn-primary" id="connectBtn" disabled>Connect</button>
-                    </div>
-                    <div class="device-list" id="deviceList"></div>
                 </section>
 
                 <!-- Session Section -->

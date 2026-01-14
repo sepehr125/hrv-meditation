@@ -7,9 +7,7 @@ from bleak import BleakScanner
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
 
-
-# Standard BLE Heart Rate Service UUID
-HEART_RATE_SERVICE_UUID = "0000180d-0000-1000-8000-00805f9b34fb"
+from hrv.ble.gatt import HEART_RATE_SERVICE_UUID
 
 
 @dataclass

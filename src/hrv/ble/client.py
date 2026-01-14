@@ -9,12 +9,7 @@ from bleak import BleakClient
 from bleak.exc import BleakError
 
 from hrv.ble.parser import HeartRateData, parse_heart_rate_data
-
-
-# Standard BLE UUIDs
-HEART_RATE_SERVICE_UUID = "0000180d-0000-1000-8000-00805f9b34fb"
-HEART_RATE_MEASUREMENT_UUID = "00002a37-0000-1000-8000-00805f9b34fb"
-BATTERY_LEVEL_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
+from hrv.ble.gatt import HEART_RATE_MEASUREMENT_UUID, BATTERY_LEVEL_UUID
 
 
 class ConnectionState(Enum):

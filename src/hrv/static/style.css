@@ -1240,3 +1240,235 @@ body::before {
 .char-prop.read { color: var(--success); }
 .char-prop.write { color: var(--warning); }
 .char-prop.notify { color: var(--accent); }
+
+/* ============================================================================
+   Device Dropdown
+   ============================================================================ */
+
+.device-panel {
+    padding: 0;
+    overflow: visible;
+}
+
+.device-panel h2 {
+    display: none;
+}
+
+.device-dropdown {
+    position: relative;
+}
+
+.device-dropdown-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: var(--space-md);
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: var(--transition-fast);
+    text-align: left;
+}
+
+.device-dropdown-trigger:hover {
+    border-color: var(--border-focus);
+}
+
+.device-dropdown.open .device-dropdown-trigger {
+    border-color: var(--accent);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.device-dropdown.connected .device-dropdown-trigger {
+    border-color: var(--success);
+}
+
+.device-dropdown-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.device-dropdown-name {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.device-dropdown.connected .device-dropdown-name {
+    color: var(--success);
+}
+
+.device-dropdown-status {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.device-dropdown.connected .device-dropdown-status {
+    color: var(--success);
+}
+
+.device-dropdown.streaming .device-dropdown-status::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    margin-right: 6px;
+    animation: blink 1s ease-in-out infinite;
+}
+
+.dropdown-chevron {
+    flex-shrink: 0;
+    color: var(--text-muted);
+    transition: transform 200ms ease;
+}
+
+.device-dropdown.open .dropdown-chevron {
+    transform: rotate(180deg);
+}
+
+.device-dropdown-menu {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: var(--bg-surface);
+    border: 1px solid var(--accent);
+    border-top: none;
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+    overflow: hidden;
+    z-index: 100;
+    max-height: 320px;
+    overflow-y: auto;
+}
+
+.device-dropdown.open .device-dropdown-menu {
+    display: block;
+    animation: slideDown 150ms ease;
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.dropdown-connected-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-md);
+    background: rgba(78, 205, 196, 0.1);
+    border-bottom: 1px solid var(--border);
+}
+
+.connected-device-details {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.connected-device-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--success);
+}
+
+.connected-device-address {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+}
+
+.dropdown-scan-section {
+    padding: var(--space-sm);
+    border-bottom: 1px solid var(--border);
+}
+
+.dropdown-scan-btn {
+    width: 100%;
+    justify-content: center;
+    gap: var(--space-sm);
+}
+
+.dropdown-scan-btn.scanning {
+    pointer-events: none;
+    opacity: 0.7;
+}
+
+.dropdown-scan-btn.scanning svg {
+    animation: spin 1s linear infinite;
+}
+
+.dropdown-device-list {
+    padding: var(--space-xs);
+}
+
+.dropdown-device-list:empty {
+    display: none;
+}
+
+.dropdown-device-list .device-item {
+    margin: var(--space-xs) 0;
+    padding: var(--space-sm) var(--space-md);
+}
+
+.dropdown-device-list .device-item:first-child {
+    margin-top: 0;
+}
+
+.dropdown-device-list .device-item:last-child {
+    margin-bottom: 0;
+}
+
+.dropdown-device-list .device-item .device-item-content {
+    flex: 1;
+}
+
+.dropdown-device-list .device-item .btn-connect {
+    padding: var(--space-xs) var(--space-sm);
+    font-size: 11px;
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: var(--transition-fast);
+    opacity: 0;
+}
+
+.dropdown-device-list .device-item:hover .btn-connect {
+    opacity: 1;
+}
+
+.dropdown-device-list .device-item .btn-connect:hover {
+    background: var(--accent-dim);
+}
+
+.dropdown-device-list .device-item.connecting .btn-connect {
+    opacity: 1;
+    pointer-events: none;
+}
+
+.dropdown-device-list .empty-state {
+    padding: var(--space-md);
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12px;
+}

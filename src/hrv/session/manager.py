@@ -45,19 +45,6 @@ class SessionManager:
         # Run migrations for existing databases
         self._run_migrations()
 
-    def _run_migrations(self):
-        """Run any necessary database migrations."""
-        from sqlalchemy import text, inspect
-
-        inspector = inspect(self.engine)
-        columns = [col["name"] for col in inspector.get_columns("sessions")]
-
-        with self.engine.connect() as conn:
-            # Add 'name' column if it doesn't exist (added in edit/delete feature)
-            if "name" not in columns:
-                conn.execute(text("ALTER TABLE sessions ADD COLUMN name VARCHAR(200)"))
-                conn.commit()
-
         # Current active session state
         self._active_session: SessionTable | None = None
         self._log_file: Path | None = None
@@ -71,6 +58,19 @@ class SessionManager:
             window_duration=64.0,  # 64 seconds per HeartMath spec
             update_interval=5.0,   # Update every 5 seconds
         )
+
+    def _run_migrations(self):
+        """Run any necessary database migrations."""
+        from sqlalchemy import text, inspect
+
+        inspector = inspect(self.engine)
+        columns = [col["name"] for col in inspector.get_columns("sessions")]
+
+        with self.engine.connect() as conn:
+            # Add 'name' column if it doesn't exist (added in edit/delete feature)
+            if "name" not in columns:
+                conn.execute(text("ALTER TABLE sessions ADD COLUMN name VARCHAR(200)"))
+                conn.commit()
 
     @property
     def active_session(self) -> Session | None:

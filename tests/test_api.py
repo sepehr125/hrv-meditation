@@ -112,35 +112,47 @@ def app_state(temp_data_dir):
     return AppState(data_dir=temp_data_dir)
 
 
+def _setup_state_for_testing(app_state):
+    """Configure both global state and dependency injection for testing."""
+    import hrv.main as main_module
+    from hrv.api import set_state_dependency
+
+    original_state = main_module.state
+    main_module.state = app_state
+
+    # Configure dependency injection to return the test state
+    set_state_dependency(lambda: app_state)
+
+    return original_state
+
+
+def _restore_state(original_state):
+    """Restore original state after testing."""
+    import hrv.main as main_module
+    main_module.state = original_state
+
+
 @pytest.fixture
 def client_with_state(app_state):
     """Create a test client with mocked state."""
-    import hrv.main as main_module
-
-    # Patch global state
-    original_state = main_module.state
-    main_module.state = app_state
+    original_state = _setup_state_for_testing(app_state)
 
     with TestClient(app, raise_server_exceptions=False) as client:
         yield client
 
-    # Restore
-    main_module.state = original_state
+    _restore_state(original_state)
 
 
 @pytest.fixture
 def isolated_client(temp_data_dir):
     """Create a fully isolated test client with fresh state each time."""
-    import hrv.main as main_module
-
     fresh_state = AppState(data_dir=temp_data_dir)
-    original_state = main_module.state
-    main_module.state = fresh_state
+    original_state = _setup_state_for_testing(fresh_state)
 
     with TestClient(app, raise_server_exceptions=False) as client:
         yield client, fresh_state
 
-    main_module.state = original_state
+    _restore_state(original_state)
 
 
 class TestStatusEndpoint:
@@ -257,7 +269,7 @@ class TestScanEndpoint:
             ),
         ]
 
-        with patch("hrv.main.scan_for_heart_rate_devices", new_callable=AsyncMock) as mock_scan:
+        with patch("hrv.api.routes.scan_for_heart_rate_devices", new_callable=AsyncMock) as mock_scan:
             mock_scan.return_value = mock_devices
             response = client.post("/api/scan")
 
