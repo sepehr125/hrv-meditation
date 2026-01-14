@@ -8,9 +8,11 @@ This app intercepts BLE (Bluetooth Low Energy) signals from HeartMath HRV sensor
 
 - **Real-time heart rate streaming** via WebSocket
 - **HRV metrics computation** (RMSSD, SDNN)
+- **HeartMath coherence tracking** with real-time scoring
 - **Session recording** with SQLite metadata + JSONL data logs
-- **Live visualization** with Chart.js
-- **Session history** for reviewing past recordings
+- **Live visualization** with Chart.js and session timer
+- **Session management** - rename, delete, view history with data replay
+- **Device exploration** - inspect GATT services and characteristics
 
 ## Architecture
 
@@ -61,11 +63,12 @@ hrv/
 │   ├── session/
 │   │   ├── __init__.py
 │   │   ├── models.py        # SQLAlchemy + Pydantic models
-│   │   └── manager.py       # Session lifecycle management
+│   │   ├── manager.py       # Session lifecycle management
+│   │   └── coherence.py     # HeartMath coherence algorithm
 │   ├── api/
 │   │   ├── __init__.py
 │   │   ├── websocket.py     # WebSocket connection manager
-│   │   └── routes.py        # REST API route definitions (unused, inline in main.py)
+│   │   └── routes.py        # REST API route definitions
 │   └── static/
 │       ├── index.html       # Main UI
 │       ├── style.css        # Dark theme styles
@@ -143,8 +146,11 @@ pytest -v
 | `GET` | `/api/sessions` | List all sessions (most recent first) |
 | `GET` | `/api/sessions/{id}` | Get specific session details |
 | `GET` | `/api/sessions/{id}/data` | Get all data points for a session |
+| `PATCH` | `/api/sessions/{id}` | Update session name `{name}` |
+| `DELETE` | `/api/sessions/{id}` | Delete session and its data |
 | `POST` | `/api/sessions/start` | Start new recording session |
 | `POST` | `/api/sessions/stop` | Stop current session, compute stats |
+| `POST` | `/api/device/{address}/explore` | Explore device GATT services `{name, rssi}` |
 
 ### WebSocket
 
@@ -153,6 +159,9 @@ Connect to `/ws` for real-time updates. Messages are JSON with a `type` field:
 ```javascript
 // Heart rate data
 { "type": "hr", "hr": 72, "rr": [789, 773], "contact": true, "ts": "2026-01-14T12:00:00" }
+
+// Coherence update (every ~5 seconds)
+{ "type": "coherence", "ratio": 1.25, "level": "high", "peak_frequency": 0.102 }
 
 // Status update
 { "type": "status", "state": "STREAMING", "connected": true, "streaming": true }
@@ -214,6 +223,7 @@ CREATE TABLE sessions (
     id TEXT PRIMARY KEY,        -- UUID
     started_at DATETIME,
     ended_at DATETIME,
+    name TEXT,                  -- User-editable session name
     device_name TEXT,
     device_address TEXT,
     log_file TEXT,              -- Path to JSONL file
@@ -228,6 +238,7 @@ One JSON object per line (JSONL format):
 ```json
 {"ts": "2026-01-14T12:00:00", "hr": 72, "rr": [789, 773], "contact": true}
 {"ts": "2026-01-14T12:00:02", "hr": 74, "rr": [766, 781], "contact": true}
+{"ts": "2026-01-14T12:00:05", "coherence": {"ratio": 0.85, "level": "medium", "peak_frequency": 0.098}}
 ```
 
 ### Computed Statistics
@@ -243,6 +254,20 @@ When a session ends, these metrics are computed and stored in `stats`:
 | `max_heart_rate` | Maximum HR |
 | `rmssd` | Root mean square of successive RR differences (ms) |
 | `sdnn` | Standard deviation of RR intervals (ms) |
+
+### Coherence Algorithm
+
+The app implements the HeartMath coherence algorithm (McCraty et al. 2009):
+
+1. **Interpolation** - RR intervals resampled to uniform 4 Hz
+2. **FFT** - Power spectral density computed with Hanning window
+3. **Peak detection** - Find max power in 0.04-0.26 Hz coherence band
+4. **Ratio calculation** - `peak_power / (total_power - peak_power)`
+
+Coherence levels:
+- **Low** (red): ratio < 0.5
+- **Medium** (blue): ratio 0.5 - 1.0
+- **High** (green): ratio > 1.0
 
 ## CLI Utilities
 
@@ -268,6 +293,7 @@ python -m hrv.cli
 | `sqlalchemy` | Database ORM |
 | `aiosqlite` | Async SQLite driver |
 | `pydantic` | Data validation |
+| `numpy` | Coherence algorithm (FFT, signal processing) |
 | `pytest` | Testing |
 | `pytest-asyncio` | Async test support |
 | `httpx` | API testing |
@@ -288,11 +314,10 @@ python -m hrv.cli
 ## Known Issues / Future Work
 
 1. **Auto-reconnect** - Device disconnection doesn't auto-reconnect yet
-2. **Session viewing** - Clicking history items doesn't load old data into chart
-3. **Export** - No CSV/JSON export feature for sessions
-4. **Multiple devices** - Only one device connection supported
-5. **Alerts** - No HR zone alerts or anomaly detection
-6. **Mobile** - UI is responsive but not optimized for mobile use
+2. **Export** - No CSV/JSON export feature for sessions
+3. **Multiple devices** - Only one device connection supported
+4. **Alerts** - No HR zone alerts or anomaly detection
+5. **Mobile** - UI is responsive but not optimized for mobile use
 
 ## References
 
@@ -300,3 +325,4 @@ python -m hrv.cli
 - [Bleak Documentation](https://bleak.readthedocs.io/)
 - [HeartMath Inner Balance](https://www.heartmath.com/innerbalance/)
 - [HRV Metrics (RMSSD, SDNN)](https://www.hrv4training.com/blog/heart-rate-variability-hrv-features-and-how-to-use-them)
+- [HeartMath Coherence Research](docs/heartmath_coherence.pdf) - McCraty et al. (2009)
