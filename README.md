@@ -1,0 +1,1 @@
+The goal of this repo is to Intercept the Heart Math Bluetooth device's inputs once it is connected to this laptop

@@ -1,0 +1,370 @@
+"""
+HeartMath HRV Visualization App
+
+Main FastAPI application entry point.
+"""
+
+import asyncio
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from hrv.ble import BLEHeartRateClient, scan_for_heart_rate_devices, HeartRateData
+from hrv.ble.client import ConnectionState
+from hrv.session import SessionManager, SessionCreate, Session
+from hrv.api.websocket import ConnectionManager
+
+
+# ============================================================================
+# Application State
+# ============================================================================
+
+class AppState:
+    """Global application state."""
+
+    def __init__(self, data_dir: Path):
+        self.ws_manager = ConnectionManager()
+        self.session_manager = SessionManager(data_dir=data_dir)
+        self.ble_client: BLEHeartRateClient | None = None
+        self.streaming_task: asyncio.Task | None = None
+        self._ble_lock = asyncio.Lock()
+
+    def create_ble_client(self) -> BLEHeartRateClient:
+        """Create a new BLE client with callbacks wired to app state."""
+        return BLEHeartRateClient(
+            on_heart_rate=self._on_heart_rate,
+            on_state_change=self._on_state_change,
+        )
+
+    def _on_heart_rate(self, data: HeartRateData) -> None:
+        """Handle incoming heart rate data."""
+        # Record to session if active
+        if self.session_manager.active_session:
+            self.session_manager.record_data(data)
+
+        # Broadcast to WebSocket clients
+        asyncio.create_task(self.ws_manager.broadcast({
+            "type": "hr",
+            "hr": data.heart_rate,
+            "rr": list(data.rr_intervals),
+            "contact": data.sensor_contact,
+            "ts": data.timestamp.isoformat(),
+        }))
+
+    def _on_state_change(self, state: ConnectionState, message: str | None) -> None:
+        """Handle BLE state changes."""
+        asyncio.create_task(self.ws_manager.broadcast({
+            "type": "status",
+            "state": state.name,
+            "message": message,
+            "connected": state in (ConnectionState.CONNECTED, ConnectionState.STREAMING),
+            "streaming": state == ConnectionState.STREAMING,
+        }))
+
+
+# Global state (initialized in lifespan)
+state: AppState | None = None
+
+
+# ============================================================================
+# Lifespan Management
+# ============================================================================
+
+import os
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage app startup and shutdown."""
+    global state
+
+    # Skip lifespan if state already set (for testing)
+    if state is not None:
+        yield
+        return
+
+    # Startup
+    data_dir = Path(os.environ.get("HRV_DATA_DIR", "data"))
+    if not data_dir.is_absolute():
+        data_dir = Path(__file__).parent.parent.parent.parent / data_dir
+    state = AppState(data_dir=data_dir)
+    print(f"HRV app started. Data directory: {data_dir}")
+
+    yield
+
+    # Shutdown
+    if state and state.ble_client:
+        await state.ble_client.disconnect()
+    print("HRV app stopped.")
+
+
+# ============================================================================
+# FastAPI App
+# ============================================================================
+
+app = FastAPI(
+    title="HeartMath HRV Monitor",
+    description="Real-time heart rate variability visualization",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+
+# ============================================================================
+# Static Files & Index
+# ============================================================================
+
+static_dir = Path(__file__).parent / "static"
+if static_dir.exists():
+    app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+
+@app.get("/")
+async def index():
+    """Serve the main HTML page."""
+    index_path = static_dir / "index.html"
+    if index_path.exists():
+        return FileResponse(index_path)
+    return {"message": "HRV Monitor API", "docs": "/docs"}
+
+
+# ============================================================================
+# WebSocket Endpoint
+# ============================================================================
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    """WebSocket endpoint for real-time data streaming."""
+    if not state:
+        await websocket.close(code=1011)
+        return
+
+    await state.ws_manager.connect(websocket)
+
+    # Send current status on connect
+    await state.ws_manager.send_personal(websocket, {
+        "type": "connected",
+        "message": "WebSocket connected",
+    })
+
+    try:
+        while True:
+            # Keep connection alive, handle any client messages
+            data = await websocket.receive_text()
+            # Client messages could be used for ping/pong or commands
+    except WebSocketDisconnect:
+        await state.ws_manager.disconnect(websocket)
+
+
+# ============================================================================
+# API Response Models
+# ============================================================================
+
+class StatusResponse(BaseModel):
+    ble_connected: bool
+    device_name: str | None
+    device_address: str | None
+    active_session_id: str | None
+    streaming: bool
+
+
+class ScanResult(BaseModel):
+    name: str
+    address: str
+    rssi: int
+    has_heart_rate_service: bool
+
+
+class ConnectRequest(BaseModel):
+    address: str
+    name: str = "Unknown"
+
+
+class MessageResponse(BaseModel):
+    message: str
+    success: bool
+
+
+# ============================================================================
+# REST API Endpoints
+# ============================================================================
+
+@app.get("/api/status", response_model=StatusResponse)
+async def get_status():
+    """Get current BLE and session status."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    device_info = state.ble_client.device_info if state.ble_client else None
+    active = state.session_manager.active_session
+
+    return StatusResponse(
+        ble_connected=state.ble_client.is_connected if state.ble_client else False,
+        device_name=device_info.name if device_info else None,
+        device_address=device_info.address if device_info else None,
+        active_session_id=str(active.id) if active else None,
+        streaming=state.ble_client.state == ConnectionState.STREAMING if state.ble_client else False,
+    )
+
+
+@app.post("/api/scan", response_model=list[ScanResult])
+async def scan_devices():
+    """Scan for BLE heart rate devices."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    devices = await scan_for_heart_rate_devices(timeout=5.0, name_filter=None)
+
+    return [
+        ScanResult(
+            name=d.name,
+            address=d.address,
+            rssi=d.rssi,
+            has_heart_rate_service=d.has_heart_rate_service,
+        )
+        for d in devices
+    ]
+
+
+@app.post("/api/connect", response_model=MessageResponse)
+async def connect_device(request: ConnectRequest):
+    """Connect to a BLE device."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    async with state._ble_lock:
+        # Disconnect existing if any
+        if state.ble_client and state.ble_client.is_connected:
+            await state.ble_client.disconnect()
+
+        # Create new client and connect
+        state.ble_client = state.create_ble_client()
+        success = await state.ble_client.connect(request.address, request.name)
+
+        if success:
+            # Start streaming automatically
+            state.streaming_task = asyncio.create_task(state.ble_client.start_streaming())
+            return MessageResponse(message=f"Connected to {request.name}", success=True)
+        else:
+            return MessageResponse(message="Connection failed", success=False)
+
+
+@app.post("/api/disconnect", response_model=MessageResponse)
+async def disconnect_device():
+    """Disconnect from the current device."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    async with state._ble_lock:
+        if state.ble_client:
+            await state.ble_client.disconnect()
+            state.ble_client = None
+            if state.streaming_task:
+                state.streaming_task.cancel()
+                state.streaming_task = None
+
+    return MessageResponse(message="Disconnected", success=True)
+
+
+@app.get("/api/sessions", response_model=list[Session])
+async def list_sessions():
+    """List all sessions."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    return state.session_manager.list_sessions()
+
+
+@app.get("/api/sessions/{session_id}", response_model=Session)
+async def get_session(session_id: str):
+    """Get a specific session."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    session = state.session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return session
+
+
+@app.get("/api/sessions/{session_id}/data")
+async def get_session_data(session_id: str):
+    """Get data points for a session."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    session = state.session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    return state.session_manager.get_session_data(session_id)
+
+
+@app.post("/api/sessions/start", response_model=Session)
+async def start_session():
+    """Start a new recording session."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    if state.session_manager.active_session:
+        raise HTTPException(status_code=400, detail="Session already active")
+
+    device_info = state.ble_client.device_info if state.ble_client else None
+    create = SessionCreate(
+        device_name=device_info.name if device_info else None,
+        device_address=device_info.address if device_info else None,
+    )
+
+    session = state.session_manager.start_session(create)
+
+    # Broadcast session started
+    await state.ws_manager.broadcast({
+        "type": "session",
+        "action": "started",
+        "session_id": str(session.id),
+    })
+
+    return session
+
+
+@app.post("/api/sessions/stop", response_model=Session)
+async def stop_session():
+    """Stop the current recording session."""
+    if not state:
+        raise HTTPException(status_code=503, detail="App not initialized")
+
+    if not state.session_manager.active_session:
+        raise HTTPException(status_code=400, detail="No active session")
+
+    session = state.session_manager.end_session()
+
+    # Broadcast session ended
+    await state.ws_manager.broadcast({
+        "type": "session",
+        "action": "ended",
+        "session_id": str(session.id),
+    })
+
+    return session
+
+
+# ============================================================================
+# Entry Point
+# ============================================================================
+
+def main():
+    """Run the app with uvicorn."""
+    import uvicorn
+    uvicorn.run(
+        "hrv.main:app",
+        host="127.0.0.1",
+        port=8000,
+        reload=True,
+    )
+
+
+if __name__ == "__main__":
+    main()

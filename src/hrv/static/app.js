@@ -1,0 +1,574 @@
+/**
+ * HRV Monitor - Frontend Application
+ */
+
+// ============================================================================
+// State
+// ============================================================================
+
+const state = {
+    ws: null,
+    connected: false,
+    streaming: false,
+    selectedDevice: null,
+    activeSession: null,
+    chart: null,
+    hrData: [],
+    rrData: [],
+    maxDataPoints: 60, // 1 minute of data at ~1Hz
+};
+
+// ============================================================================
+// DOM Elements
+// ============================================================================
+
+const elements = {
+    connectionStatus: document.getElementById('connectionStatus'),
+    deviceInfo: document.getElementById('deviceInfo'),
+    deviceList: document.getElementById('deviceList'),
+    scanBtn: document.getElementById('scanBtn'),
+    connectBtn: document.getElementById('connectBtn'),
+    startBtn: document.getElementById('startBtn'),
+    stopBtn: document.getElementById('stopBtn'),
+    sessionInfo: document.getElementById('sessionInfo'),
+    sessionList: document.getElementById('sessionList'),
+    currentHR: document.getElementById('currentHR'),
+    hrChart: document.getElementById('hrChart'),
+    rrStream: document.getElementById('rrStream'),
+    rmssdValue: document.getElementById('rmssdValue'),
+    sdnnValue: document.getElementById('sdnnValue'),
+    avgHRValue: document.getElementById('avgHRValue'),
+};
+
+// ============================================================================
+// WebSocket
+// ============================================================================
+
+function connectWebSocket() {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    
+    state.ws = new WebSocket(wsUrl);
+    
+    state.ws.onopen = () => {
+        console.log('WebSocket connected');
+        updateConnectionStatus('connected');
+    };
+    
+    state.ws.onclose = () => {
+        console.log('WebSocket disconnected');
+        updateConnectionStatus('disconnected');
+        // Reconnect after delay
+        setTimeout(connectWebSocket, 3000);
+    };
+    
+    state.ws.onerror = (error) => {
+        console.error('WebSocket error:', error);
+    };
+    
+    state.ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        handleMessage(data);
+    };
+}
+
+function handleMessage(data) {
+    switch (data.type) {
+        case 'hr':
+            handleHeartRateData(data);
+            break;
+        case 'status':
+            handleStatusUpdate(data);
+            break;
+        case 'session':
+            handleSessionUpdate(data);
+            break;
+        case 'connected':
+            console.log('WebSocket:', data.message);
+            break;
+    }
+}
+
+function handleHeartRateData(data) {
+    // Update current HR display
+    const hrValue = elements.currentHR.querySelector('.hr-value');
+    hrValue.textContent = data.hr;
+    
+    // Add to chart data
+    const timestamp = new Date(data.ts);
+    const timeLabel = timestamp.toLocaleTimeString('en-US', { 
+        hour12: false, 
+        hour: '2-digit', 
+        minute: '2-digit', 
+        second: '2-digit' 
+    });
+    
+    state.hrData.push({ time: timeLabel, hr: data.hr });
+    
+    // Keep only recent data
+    if (state.hrData.length > state.maxDataPoints) {
+        state.hrData.shift();
+    }
+    
+    // Update chart
+    updateChart();
+    
+    // Update RR stream
+    if (data.rr && data.rr.length > 0) {
+        addRRData(timeLabel, data.rr);
+        state.rrData.push(...data.rr);
+        
+        // Keep only recent RR data for stats
+        while (state.rrData.length > 100) {
+            state.rrData.shift();
+        }
+        
+        // Update HRV stats
+        updateHRVStats();
+    }
+}
+
+function handleStatusUpdate(data) {
+    state.connected = data.connected;
+    state.streaming = data.streaming;
+    
+    if (data.streaming) {
+        updateConnectionStatus('streaming');
+    } else if (data.connected) {
+        updateConnectionStatus('connected');
+    } else {
+        updateConnectionStatus('disconnected');
+    }
+    
+    // Update UI state
+    elements.startBtn.disabled = !data.connected;
+    elements.connectBtn.disabled = state.connected;
+}
+
+function handleSessionUpdate(data) {
+    if (data.action === 'started') {
+        state.activeSession = data.session_id;
+        elements.sessionInfo.textContent = 'Recording...';
+    } else if (data.action === 'ended') {
+        state.activeSession = null;
+        elements.sessionInfo.textContent = '';
+        loadSessions();
+    }
+}
+
+// ============================================================================
+// Chart
+// ============================================================================
+
+function initChart() {
+    const ctx = elements.hrChart.getContext('2d');
+    
+    state.chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'Heart Rate',
+                data: [],
+                borderColor: '#ff6b6b',
+                backgroundColor: 'rgba(255, 107, 107, 0.1)',
+                borderWidth: 2,
+                fill: true,
+                tension: 0.3,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: {
+                duration: 300,
+            },
+            interaction: {
+                intersect: false,
+                mode: 'index',
+            },
+            plugins: {
+                legend: {
+                    display: false,
+                },
+                tooltip: {
+                    backgroundColor: '#1a1a1f',
+                    titleColor: '#f0f0f2',
+                    bodyColor: '#ff6b6b',
+                    borderColor: '#2a2a35',
+                    borderWidth: 1,
+                    padding: 12,
+                    displayColors: false,
+                    callbacks: {
+                        label: (context) => `${context.parsed.y} BPM`
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    display: true,
+                    grid: {
+                        color: '#2a2a35',
+                        drawBorder: false,
+                    },
+                    ticks: {
+                        color: '#555566',
+                        font: {
+                            family: "'JetBrains Mono', monospace",
+                            size: 10,
+                        },
+                        maxRotation: 0,
+                        maxTicksLimit: 6,
+                    }
+                },
+                y: {
+                    display: true,
+                    min: 40,
+                    max: 120,
+                    grid: {
+                        color: '#2a2a35',
+                        drawBorder: false,
+                    },
+                    ticks: {
+                        color: '#555566',
+                        font: {
+                            family: "'JetBrains Mono', monospace",
+                            size: 10,
+                        },
+                        stepSize: 20,
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateChart() {
+    if (!state.chart) return;
+    
+    state.chart.data.labels = state.hrData.map(d => d.time);
+    state.chart.data.datasets[0].data = state.hrData.map(d => d.hr);
+    state.chart.update('none');
+}
+
+// ============================================================================
+// HRV Statistics
+// ============================================================================
+
+function updateHRVStats() {
+    if (state.rrData.length < 2) return;
+    
+    // Calculate SDNN
+    const mean = state.rrData.reduce((a, b) => a + b, 0) / state.rrData.length;
+    const variance = state.rrData.reduce((sum, rr) => sum + Math.pow(rr - mean, 2), 0) / state.rrData.length;
+    const sdnn = Math.sqrt(variance);
+    
+    // Calculate RMSSD
+    let sumSquaredDiffs = 0;
+    for (let i = 1; i < state.rrData.length; i++) {
+        const diff = state.rrData[i] - state.rrData[i - 1];
+        sumSquaredDiffs += diff * diff;
+    }
+    const rmssd = Math.sqrt(sumSquaredDiffs / (state.rrData.length - 1));
+    
+    // Calculate average HR from RR
+    const avgRR = mean;
+    const avgHR = Math.round(60000 / avgRR);
+    
+    // Update display
+    elements.rmssdValue.textContent = rmssd.toFixed(1);
+    elements.sdnnValue.textContent = sdnn.toFixed(1);
+    elements.avgHRValue.textContent = avgHR;
+}
+
+// ============================================================================
+// RR Stream
+// ============================================================================
+
+function addRRData(time, rrValues) {
+    const container = elements.rrStream;
+    
+    // Clear empty state
+    if (container.querySelector('.empty-state')) {
+        container.innerHTML = '';
+    }
+    
+    // Create new item
+    const item = document.createElement('div');
+    item.className = 'rr-item';
+    item.innerHTML = `
+        <span class="rr-time">${time}</span>
+        <span class="rr-values">${rrValues.map(r => Math.round(r)).join(' ')}</span>
+    `;
+    
+    // Insert at top
+    container.insertBefore(item, container.firstChild);
+    
+    // Limit items
+    while (container.children.length > 50) {
+        container.removeChild(container.lastChild);
+    }
+}
+
+// ============================================================================
+// API Functions
+// ============================================================================
+
+async function fetchStatus() {
+    try {
+        const response = await fetch('/api/status');
+        const data = await response.json();
+        
+        state.connected = data.ble_connected;
+        state.streaming = data.streaming;
+        state.activeSession = data.active_session_id;
+        
+        updateUIFromStatus(data);
+    } catch (error) {
+        console.error('Failed to fetch status:', error);
+    }
+}
+
+async function scanDevices() {
+    elements.scanBtn.disabled = true;
+    elements.scanBtn.textContent = 'Scanning...';
+    elements.deviceList.innerHTML = '';
+    
+    try {
+        const response = await fetch('/api/scan', { method: 'POST' });
+        const devices = await response.json();
+        
+        displayDevices(devices);
+    } catch (error) {
+        console.error('Scan failed:', error);
+        elements.deviceList.innerHTML = '<p class="empty-state">Scan failed</p>';
+    } finally {
+        elements.scanBtn.disabled = false;
+        elements.scanBtn.textContent = 'Scan';
+    }
+}
+
+async function connectDevice() {
+    if (!state.selectedDevice) return;
+    
+    elements.connectBtn.disabled = true;
+    elements.connectBtn.textContent = 'Connecting...';
+    
+    try {
+        const response = await fetch('/api/connect', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                address: state.selectedDevice.address,
+                name: state.selectedDevice.name,
+            }),
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            updateDeviceInfo(state.selectedDevice);
+            elements.startBtn.disabled = false;
+        } else {
+            alert('Connection failed: ' + result.message);
+        }
+    } catch (error) {
+        console.error('Connect failed:', error);
+        alert('Connection failed');
+    } finally {
+        elements.connectBtn.textContent = 'Connect';
+    }
+}
+
+async function startSession() {
+    try {
+        const response = await fetch('/api/sessions/start', { method: 'POST' });
+        const session = await response.json();
+        
+        state.activeSession = session.id;
+        elements.startBtn.style.display = 'none';
+        elements.stopBtn.style.display = 'flex';
+        elements.sessionInfo.textContent = 'Recording...';
+        
+        // Clear old data
+        state.hrData = [];
+        state.rrData = [];
+        updateChart();
+        elements.rrStream.innerHTML = '<p class="empty-state">Waiting for data...</p>';
+        
+    } catch (error) {
+        console.error('Failed to start session:', error);
+        alert('Failed to start session');
+    }
+}
+
+async function stopSession() {
+    try {
+        const response = await fetch('/api/sessions/stop', { method: 'POST' });
+        const session = await response.json();
+        
+        state.activeSession = null;
+        elements.startBtn.style.display = 'flex';
+        elements.stopBtn.style.display = 'none';
+        elements.sessionInfo.textContent = '';
+        
+        loadSessions();
+        
+    } catch (error) {
+        console.error('Failed to stop session:', error);
+        alert('Failed to stop session');
+    }
+}
+
+async function loadSessions() {
+    try {
+        const response = await fetch('/api/sessions');
+        const sessions = await response.json();
+        
+        displaySessions(sessions);
+    } catch (error) {
+        console.error('Failed to load sessions:', error);
+    }
+}
+
+// ============================================================================
+// UI Updates
+// ============================================================================
+
+function updateConnectionStatus(status) {
+    elements.connectionStatus.className = 'connection-status ' + status;
+    
+    const statusText = elements.connectionStatus.querySelector('.status-text');
+    switch (status) {
+        case 'connected':
+            statusText.textContent = 'Connected';
+            break;
+        case 'streaming':
+            statusText.textContent = 'Streaming';
+            break;
+        default:
+            statusText.textContent = 'Disconnected';
+    }
+}
+
+function updateUIFromStatus(data) {
+    if (data.ble_connected) {
+        updateConnectionStatus(data.streaming ? 'streaming' : 'connected');
+        elements.deviceInfo.innerHTML = `
+            <p class="device-connected">${data.device_name || 'Connected'}</p>
+        `;
+        elements.connectBtn.disabled = true;
+        elements.startBtn.disabled = !data.streaming && !!data.active_session_id;
+    } else {
+        updateConnectionStatus('disconnected');
+        elements.deviceInfo.innerHTML = '<p class="no-device">No device connected</p>';
+        elements.startBtn.disabled = true;
+    }
+    
+    if (data.active_session_id) {
+        elements.startBtn.style.display = 'none';
+        elements.stopBtn.style.display = 'flex';
+        elements.sessionInfo.textContent = 'Recording...';
+    } else {
+        elements.startBtn.style.display = 'flex';
+        elements.stopBtn.style.display = 'none';
+    }
+}
+
+function displayDevices(devices) {
+    if (devices.length === 0) {
+        elements.deviceList.innerHTML = '<p class="empty-state">No devices found</p>';
+        return;
+    }
+    
+    elements.deviceList.innerHTML = devices.map(d => `
+        <div class="device-item" data-address="${d.address}" data-name="${d.name}">
+            <span class="device-name">${d.name}</span>
+            <span class="device-rssi">${d.rssi} dBm</span>
+        </div>
+    `).join('');
+    
+    // Add click handlers
+    elements.deviceList.querySelectorAll('.device-item').forEach(item => {
+        item.addEventListener('click', () => {
+            // Remove previous selection
+            elements.deviceList.querySelectorAll('.device-item').forEach(i => {
+                i.classList.remove('selected');
+            });
+            
+            // Select this one
+            item.classList.add('selected');
+            state.selectedDevice = {
+                address: item.dataset.address,
+                name: item.dataset.name,
+            };
+            elements.connectBtn.disabled = false;
+        });
+    });
+}
+
+function updateDeviceInfo(device) {
+    elements.deviceInfo.innerHTML = `
+        <p class="device-connected">${device.name}</p>
+    `;
+}
+
+function displaySessions(sessions) {
+    if (sessions.length === 0) {
+        elements.sessionList.innerHTML = '<p class="empty-state">No sessions yet</p>';
+        return;
+    }
+    
+    elements.sessionList.innerHTML = sessions.slice(0, 10).map(s => {
+        const date = new Date(s.started_at);
+        const dateStr = date.toLocaleDateString('en-US', { 
+            month: 'short', 
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+        });
+        
+        const stats = s.stats || {};
+        const duration = stats.duration_seconds ? Math.round(stats.duration_seconds / 60) : 0;
+        
+        return `
+            <div class="session-item" data-id="${s.id}">
+                <div class="session-date">${dateStr}</div>
+                <div class="session-stats">
+                    <span>HR: <strong>${stats.avg_heart_rate || '--'}</strong></span>
+                    <span>RMSSD: <strong>${stats.rmssd || '--'}</strong></span>
+                    <span>${duration}m</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+// ============================================================================
+// Initialize
+// ============================================================================
+
+function init() {
+    // Set up event listeners
+    elements.scanBtn.addEventListener('click', scanDevices);
+    elements.connectBtn.addEventListener('click', connectDevice);
+    elements.startBtn.addEventListener('click', startSession);
+    elements.stopBtn.addEventListener('click', stopSession);
+    
+    // Initialize chart
+    initChart();
+    
+    // Connect WebSocket
+    connectWebSocket();
+    
+    // Fetch initial status
+    fetchStatus();
+    
+    // Load session history
+    loadSessions();
+}
+
+// Start app
+document.addEventListener('DOMContentLoaded', init);

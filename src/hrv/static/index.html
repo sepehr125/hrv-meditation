@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HRV Monitor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="app">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo">
+                <span class="logo-icon">♥</span>
+                <span class="logo-text">HRV Monitor</span>
+            </div>
+            <div class="connection-status" id="connectionStatus">
+                <span class="status-dot"></span>
+                <span class="status-text">Disconnected</span>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main">
+            <!-- Left Panel: Controls & History -->
+            <aside class="sidebar">
+                <!-- Device Section -->
+                <section class="panel">
+                    <h2>Device</h2>
+                    <div class="device-info" id="deviceInfo">
+                        <p class="no-device">No device connected</p>
+                    </div>
+                    <div class="button-group">
+                        <button class="btn btn-secondary" id="scanBtn">Scan</button>
+                        <button class="btn btn-primary" id="connectBtn" disabled>Connect</button>
+                    </div>
+                    <div class="device-list" id="deviceList"></div>
+                </section>
+
+                <!-- Session Section -->
+                <section class="panel">
+                    <h2>Recording</h2>
+                    <div class="session-controls">
+                        <button class="btn btn-record" id="startBtn" disabled>
+                            <span class="record-icon"></span>
+                            Start Session
+                        </button>
+                        <button class="btn btn-stop" id="stopBtn" style="display: none;">
+                            <span class="stop-icon"></span>
+                            Stop
+                        </button>
+                    </div>
+                    <div class="session-info" id="sessionInfo"></div>
+                </section>
+
+                <!-- History Section -->
+                <section class="panel">
+                    <h2>History</h2>
+                    <div class="session-list" id="sessionList">
+                        <p class="empty-state">No sessions yet</p>
+                    </div>
+                </section>
+            </aside>
+
+            <!-- Center: Live Chart -->
+            <section class="chart-area">
+                <div class="chart-header">
+                    <h2>Heart Rate</h2>
+                    <div class="current-hr" id="currentHR">
+                        <span class="hr-value">--</span>
+                        <span class="hr-unit">BPM</span>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <canvas id="hrChart"></canvas>
+                </div>
+                <div class="chart-stats" id="chartStats">
+                    <div class="stat">
+                        <span class="stat-label">RMSSD</span>
+                        <span class="stat-value" id="rmssdValue">--</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">SDNN</span>
+                        <span class="stat-value" id="sdnnValue">--</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Avg HR</span>
+                        <span class="stat-value" id="avgHRValue">--</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right Panel: Raw Data Stream -->
+            <aside class="sidebar sidebar-right">
+                <section class="panel">
+                    <h2>RR Intervals</h2>
+                    <div class="rr-stream" id="rrStream">
+                        <p class="empty-state">Waiting for data...</p>
+                    </div>
+                </section>
+            </aside>
+        </main>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
