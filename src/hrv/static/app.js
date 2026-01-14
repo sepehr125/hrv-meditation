@@ -236,6 +236,9 @@ function initChart() {
                             if (point && point.rr && point.rr.length > 0) {
                                 lines.push(`RR: ${point.rr.map(r => Math.round(r)).join(', ')} ms`);
                             }
+                            if (point && point.coherence) {
+                                lines.push(`Coherence: ${point.coherence.ratio.toFixed(1)} (${point.coherence.level})`);
+                            }
                             return lines;
                         }
                     }
@@ -406,6 +409,7 @@ async function connectDevice() {
         if (result.success) {
             updateDeviceInfo(state.selectedDevice);
             elements.startBtn.disabled = false;
+            elements.deviceList.innerHTML = '';  // Close scan results
         } else {
             alert('Connection failed: ' + result.message);
         }
@@ -711,8 +715,15 @@ async function viewSessionHistory(sessionId) {
         state.viewMode = 'history';
         state.viewingSessionId = sessionId;
         
-        // Parse data points into chart format
-        state.hrData = dataPoints.map(d => {
+        // Separate HR data from coherence data
+        const hrDataPoints = dataPoints.filter(d => d.type !== 'coherence');
+        const coherenceDataPoints = dataPoints.filter(d => d.type === 'coherence');
+        
+        // Sort coherence by timestamp for lookup
+        coherenceDataPoints.sort((a, b) => new Date(a.ts) - new Date(b.ts));
+        
+        // Parse HR data points into chart format, attaching nearest coherence
+        state.hrData = hrDataPoints.map(d => {
             const timestamp = new Date(d.ts);
             const timeLabel = timestamp.toLocaleTimeString('en-US', { 
                 hour12: false, 
@@ -720,11 +731,21 @@ async function viewSessionHistory(sessionId) {
                 minute: '2-digit', 
                 second: '2-digit' 
             });
-            return { time: timeLabel, hr: d.hr, rr: d.rr || [] };
+            
+            // Find most recent coherence at or before this timestamp
+            let coherence = null;
+            for (let i = coherenceDataPoints.length - 1; i >= 0; i--) {
+                if (new Date(coherenceDataPoints[i].ts) <= timestamp) {
+                    coherence = coherenceDataPoints[i];
+                    break;
+                }
+            }
+            
+            return { time: timeLabel, hr: d.hr, rr: d.rr || [], coherence };
         });
         
         // Collect all RR intervals for stats
-        state.rrData = dataPoints.flatMap(d => d.rr || []);
+        state.rrData = hrDataPoints.flatMap(d => d.rr || []);
         
         // Update chart
         updateChart();
@@ -734,8 +755,26 @@ async function viewSessionHistory(sessionId) {
         
         // Update HR display to show average or last value
         const hrValue = elements.currentHR.querySelector('.hr-value');
-        const lastHR = dataPoints[dataPoints.length - 1]?.hr;
+        const lastHR = hrDataPoints[hrDataPoints.length - 1]?.hr;
         hrValue.textContent = lastHR || '--';
+        
+        // Compute and display average coherence from historical data
+        const scoreEl = elements.coherenceScore;
+        const coherenceValueEl = scoreEl.querySelector('.coherence-value');
+        scoreEl.classList.remove('low', 'medium', 'high');
+        
+        if (coherenceDataPoints.length > 0) {
+            const avgRatio = coherenceDataPoints.reduce((sum, d) => sum + d.ratio, 0) / coherenceDataPoints.length;
+            coherenceValueEl.textContent = avgRatio.toFixed(1);
+            
+            // Classify average coherence level for color coding
+            let level = 'low';
+            if (avgRatio >= 1.0) level = 'high';
+            else if (avgRatio >= 0.5) level = 'medium';
+            scoreEl.classList.add(level);
+        } else {
+            coherenceValueEl.textContent = '--';
+        }
         
         // Populate RR stream with historical data (most recent first)
         elements.rrStream.innerHTML = '';

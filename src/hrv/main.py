@@ -62,12 +62,14 @@ class AppState:
                 data.timestamp.timestamp(),
             )
             
-            # If coherence was recalculated, broadcast it
+            # If coherence was recalculated, broadcast and record it
             if coherence_result:
                 asyncio.create_task(self.ws_manager.broadcast({
                     "type": "coherence",
                     **coherence_result.to_dict(),
                 }))
+                # Record to session log if recording
+                self.session_manager.record_coherence(coherence_result, data.timestamp)
 
     def _on_state_change(self, state: ConnectionState, message: str | None) -> None:
         """Handle BLE state changes."""

@@ -153,6 +153,28 @@ class SessionManager:
         self._rr_values.extend(data.rr_intervals)
         self._data_points += 1
 
+    def record_coherence(self, result: CoherenceResult, timestamp: datetime) -> None:
+        """
+        Record a coherence measurement to the current session.
+
+        Args:
+            result: Coherence calculation result
+            timestamp: When the coherence was calculated
+        """
+        if not self._active_session or not self._log_handle:
+            return  # Silently skip if no active session
+
+        # Write coherence entry to log file
+        log_entry = json.dumps({
+            "type": "coherence",
+            "ts": timestamp.isoformat(),
+            "ratio": round(result.ratio, 2),
+            "level": result.level.value,
+            "peak_frequency": round(result.peak_frequency, 3),
+        })
+        self._log_handle.write(log_entry + "\n")
+        self._log_handle.flush()
+
     def add_rr_data(self, rr_intervals: list[float], timestamp: float | None = None) -> CoherenceResult | None:
         """
         Add RR interval data for coherence tracking.
